@@ -1,6 +1,6 @@
 # JPOS project context
 
-- Windows Tkinter app backs up only `D:\data` and `D:\data.bak` to configured destinations, optionally including removable drives. Daily scheduling requires the app to remain open.
+- Windows Tkinter app backs up user-selected files and folders to configured destinations, optionally including removable drives. `D:\data` and `D:\data.bak` are defaults, not a restriction. Daily scheduling requires the app to remain open.
 - Network sharing is configured separately with `setup_network_share.bat`; review its Everyone read access before use.
 - Version 1.3.1 checks the latest public `Renld64/JPOS` GitHub release manually and downloads the executable inside the app with SHA-256 verification. The user runs it or replaces the old executable manually after closing the app. The update check uses the configured GitHub repository without prompting for an address or opening a browser.
 - Build on Windows using `py -m PyInstaller --noconfirm --clean JPOS_Data_Backup.spec`. The executable is in `dist`; build output is generated and the released executable is attached to GitHub release `v1.1.0`.
@@ -24,3 +24,5 @@
 - Version 1.7.0 adds a backup-folder icon for the app and setup and a developer credit for renalddevs/arnorld. The icon is bundled from assets; the footer and date controls were checked for visibility.
 
 - Version 1.7.1 packages the installed app as a folder with its Python runtime, avoiding PyInstaller one-file temporary extraction on startup. The standalone executable remains one-file. A folder-build startup test opened the app with an empty temp directory and created no _MEI folder. An initial reported Python DLL startup error was not independently reproduced.
+
+- Version 1.8.0 adds configurable source files and folders and manually entered destinations, preflight validation, a tutorial, 12-hour date/time entry, a mint theme, and a transparent logo reconstructed from the provided low-resolution reference. Existing configurations keep the previous D: defaults unless changed.

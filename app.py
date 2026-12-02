@@ -1,17 +1,9 @@
-"""
-JPOS Data Backup
-ONLY backs up these two source folders:
-  D:\\data
-  D:\\data.bak
-
-Destinations:
-  Local E: (configure E:\\JPOS_Backup)
-  Connected USB drives (automatic detection)
-"""
+"""Back up user-selected files and folders to configured destinations."""
 
 import ctypes
 import base64
 import calendar
+import copy
 import hashlib
 import json
 import logging
@@ -25,9 +17,9 @@ import urllib.request
 import urllib.parse
 from datetime import datetime, timedelta
 from pathlib import Path
-from tkinter import messagebox, ttk
+from tkinter import messagebox, simpledialog, ttk
 
-APP_VERSION = "1.7.1"
+APP_VERSION = "1.8.0"
 DEFAULT_UPDATE_URL = "https://api.github.com/repos/Renld64/JPOS-Updates/releases/latest"
 
 APP_DATA = Path(os.getenv("APPDATA", str(Path.home()))) / "JPOSDataBackup"
@@ -44,6 +36,7 @@ logging.basicConfig(
 )
 
 DEFAULTS = {
+    "sources": [r"D:\data", r"D:\data.bak"],
     "destinations": [r"E:\JPOS_Backup"],
     "auto_usb": True,
     "usb_folder_name": "JPOS_Backup",
@@ -56,21 +49,55 @@ DEFAULTS = {
 }
 
 
+def parse_datetime(value):
+    for fmt in ("%Y-%m-%d %I:%M %p", "%Y-%m-%d %H:%M"):
+        try:
+            return datetime.strptime(value.strip(), fmt)
+        except ValueError:
+            pass
+    raise ValueError("Invalid date and time")
+
+
+def display_datetime(value):
+    if not value:
+        return ""
+    try:
+        return parse_datetime(value).strftime("%Y-%m-%d %I:%M %p")
+    except ValueError:
+        return value
+
+
+def parse_clock(value):
+    for fmt in ("%I:%M %p", "%H:%M"):
+        try:
+            return datetime.strptime(value.strip(), fmt)
+        except ValueError:
+            pass
+    raise ValueError("Invalid schedule time")
+
+
+def display_clock(value):
+    try:
+        return parse_clock(value).strftime("%I:%M %p")
+    except ValueError:
+        return value
+
+
 def parse_filter(config):
     if not config.get("filter_enabled"):
         return None
     try:
-        start = datetime.strptime(config["filter_from"], "%Y-%m-%d %H:%M")
-        end = datetime.strptime(config["filter_to"], "%Y-%m-%d %H:%M")
+        start = parse_datetime(config["filter_from"])
+        end = parse_datetime(config["filter_to"])
     except (ValueError, KeyError):
-        raise ValueError("Enter both dates and times as YYYY-MM-DD HH:MM.")
+        raise ValueError("Enter both dates and times as YYYY-MM-DD hh:mm AM/PM.")
     if end < start:
         raise ValueError("The To date and time must be after or equal to From.")
     return start.timestamp(), (end + timedelta(minutes=1)).timestamp()
 
 
 class DateTimePicker(tk.Toplevel):
-    """Calendar and 24-hour time picker for a date-time StringVar."""
+    """Calendar and 12-hour time picker for a date-time StringVar."""
 
     def __init__(self, parent, variable):
         super().__init__(parent)
@@ -79,12 +106,13 @@ class DateTimePicker(tk.Toplevel):
         self.transient(parent)
         self.variable = variable
         try:
-            selected = datetime.strptime(variable.get(), "%Y-%m-%d %H:%M")
+            selected = parse_datetime(variable.get())
         except ValueError:
             selected = datetime.now().replace(second=0, microsecond=0)
         self.selected = selected
         self.year, self.month = selected.year, selected.month
-        self.hour = tk.StringVar(value=f"{selected.hour:02d}")
+        self.hour = tk.StringVar(value=selected.strftime("%I"))
+        self.period = tk.StringVar(value=selected.strftime("%p"))
         self.minute = tk.StringVar(value=f"{selected.minute:02d}")
         outer = ttk.Frame(self, padding=14)
         outer.pack(fill="both", expand=True)
@@ -98,10 +126,11 @@ class DateTimePicker(tk.Toplevel):
         self.calendar_frame.pack(pady=8)
         time_row = ttk.Frame(outer)
         time_row.pack(pady=(4, 10))
-        ttk.Label(time_row, text="Time (24-hour)").pack(side="left", padx=(0, 10))
-        ttk.Spinbox(time_row, from_=0, to=23, wrap=True, width=3, format="%02.0f", textvariable=self.hour).pack(side="left")
+        ttk.Label(time_row, text="Time (12-hour)").pack(side="left", padx=(0, 10))
+        ttk.Spinbox(time_row, from_=1, to=12, wrap=True, width=3, format="%02.0f", textvariable=self.hour).pack(side="left")
         ttk.Label(time_row, text=":").pack(side="left")
         ttk.Spinbox(time_row, from_=0, to=59, wrap=True, width=3, format="%02.0f", textvariable=self.minute).pack(side="left")
+        ttk.Combobox(time_row, textvariable=self.period, values=("AM", "PM"), state="readonly", width=4).pack(side="left", padx=(6, 0))
         controls = ttk.Frame(outer)
         controls.pack(fill="x")
         ttk.Button(controls, text="Cancel", command=self.destroy).pack(side="right")
@@ -135,12 +164,12 @@ class DateTimePicker(tk.Toplevel):
     def _apply(self):
         try:
             hour, minute = int(self.hour.get()), int(self.minute.get())
-            if not 0 <= hour <= 23 or not 0 <= minute <= 59:
+            if not 1 <= hour <= 12 or not 0 <= minute <= 59 or self.period.get() not in ("AM", "PM"):
                 raise ValueError
         except ValueError:
-            messagebox.showerror("Invalid time", "Enter an hour from 00 to 23 and minute from 00 to 59.", parent=self)
+            messagebox.showerror("Invalid time", "Enter an hour from 1 to 12, a minute from 00 to 59, and AM or PM.", parent=self)
             return
-        self.variable.set(self.selected.replace(hour=hour, minute=minute).strftime("%Y-%m-%d %H:%M"))
+        self.variable.set(self.selected.replace(hour=(hour % 12) + (12 if self.period.get() == "PM" else 0), minute=minute).strftime("%Y-%m-%d %I:%M %p"))
         self.destroy()
 
 
@@ -229,10 +258,10 @@ try {{
 def load_config():
     if CONFIG_PATH.exists():
         try:
-            return {**DEFAULTS, **json.loads(CONFIG_PATH.read_text(encoding="utf-8"))}
+            return {**copy.deepcopy(DEFAULTS), **json.loads(CONFIG_PATH.read_text(encoding="utf-8"))}
         except Exception:
             logging.exception("Could not load settings")
-    return DEFAULTS.copy()
+    return copy.deepcopy(DEFAULTS)
 
 
 def save_config(config):
@@ -253,50 +282,97 @@ def get_removable_drives():
     return drives
 
 
-def copy_sources_to_target(target_base, modified_range=None):
+def validate_backup_paths(sources, targets):
+    if not sources:
+        raise ValueError("Add at least one source file or folder.")
+    if not targets:
+        raise ValueError("Add an existing destination folder or connect a USB drive.")
+    resolved_sources = []
+    names = set()
+    for raw in sources:
+        source = Path(raw)
+        if not source.is_absolute() or not source.exists() or not (source.is_file() or source.is_dir()):
+            raise ValueError(f"Source does not exist or is not an absolute path: {raw}")
+        if source.is_symlink() or source.is_junction():
+            raise ValueError(f"Symbolic link or junction sources are not supported: {raw}")
+        source = source.resolve()
+        name = os.path.normcase(source.name)
+        if not name or name in names:
+            raise ValueError(f"Sources need distinct file or folder names: {raw}")
+        names.add(name)
+        resolved_sources.append(source)
+    for raw in targets:
+        target = Path(raw)
+        if not target.is_absolute():
+            raise ValueError(f"Destination must be an absolute path: {raw}")
+        target = target.resolve()
+        if target.exists() and not target.is_dir():
+            raise ValueError(f"Destination is not a folder: {raw}")
+        if not target.exists() and not target.parent.is_dir():
+            raise ValueError(f"Destination parent folder does not exist: {raw}")
+        for source in resolved_sources:
+            output = (target / source.name).resolve()
+            if target == source or source in target.parents or output == source or output in source.parents:
+                raise ValueError(f"Source and destination overlap: {source} and {target}")
+    return resolved_sources
+
+
+def copy_sources_to_target(target_base, modified_range=None, sources=None):
     target_base = Path(target_base)
     target_base.mkdir(parents=True, exist_ok=True)
     copied = skipped = errors = filtered = 0
-
-    for source in SOURCE_FOLDERS:
-        if not source.is_dir():
-            logging.error("Required source folder is missing: %s", source)
+    def copy_file(src_file, dst_file):
+        nonlocal copied, skipped, errors, filtered
+        try:
+            if src_file.is_symlink():
+                raise OSError("Symbolic links are not copied")
+            if not dst_file.resolve().is_relative_to(target_base.resolve()):
+                raise OSError("Destination link points outside the backup folder")
+            src_stat = src_file.stat()
+            if modified_range and not (modified_range[0] <= src_stat.st_mtime < modified_range[1]):
+                filtered += 1
+                return
+            if dst_file.exists():
+                dst_stat = dst_file.stat()
+                if src_stat.st_size == dst_stat.st_size and abs(src_stat.st_mtime - dst_stat.st_mtime) < 1:
+                    skipped += 1
+                    return
+            dst_file.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src_file, dst_file)
+            copied += 1
+        except Exception:
+            logging.exception("Copy failed: %s", src_file)
             errors += 1
-            continue
-
-        target_root = target_base / source.name
-        for root, dirs, filenames in os.walk(source):
-            root_path = Path(root)
-            dirs[:] = [d for d in dirs if d not in ("System Volume Information", "$RECYCLE.BIN")]
-            relative = root_path.relative_to(source)
-
-            for filename in filenames:
-                src_file = root_path / filename
-                dst_file = target_root / relative / filename
-                try:
-                    src_stat = src_file.stat()
-                    if modified_range and not (modified_range[0] <= src_stat.st_mtime < modified_range[1]):
-                        filtered += 1
-                        continue
-                    if dst_file.exists():
-                        dst_stat = dst_file.stat()
-                        if src_stat.st_size == dst_stat.st_size and abs(src_stat.st_mtime - dst_stat.st_mtime) < 1:
-                            skipped += 1
-                            continue
-                    dst_file.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(src_file, dst_file)
-                    copied += 1
-                except Exception:
-                    logging.exception("Copy failed: %s", src_file)
-                    errors += 1
-
+    for source in sources if sources is not None else SOURCE_FOLDERS:
+        source = Path(source)
+        if source.is_file():
+            copy_file(source, target_base / source.name)
+        elif source.is_dir():
+            def onerror(exc):
+                nonlocal errors
+                errors += 1
+                logging.error("Could not read source directory: %s", exc)
+            for root, dirs, filenames in os.walk(source, onerror=onerror, followlinks=False):
+                root_path = Path(root)
+                for name in dirs:
+                    path = root_path / name
+                    if path.is_symlink() or path.is_junction():
+                        logging.error("Skipping linked directory: %s", path)
+                        errors += 1
+                dirs[:] = [d for d in dirs if d not in ("System Volume Information", "$RECYCLE.BIN") and not (root_path / d).is_symlink() and not (root_path / d).is_junction()]
+                for filename in filenames:
+                    src = root_path / filename
+                    copy_file(src, target_base / source.name / root_path.relative_to(source) / filename)
+        else:
+            logging.error("Source no longer exists: %s", source)
+            errors += 1
     return copied, skipped, errors, filtered
 
 
 class BackupApp:
     def __init__(self, root):
         self.root = root
-        self.root.title("JPOS Data Backup — D:\\data + D:\\data.bak")
+        self.root.title("JPOS Data Backup")
         self.root.geometry("980x760")
         self.root.minsize(880, 760)
         self.app_icon = tk.PhotoImage(file=str(Path(__file__).resolve().parent / "assets" / "jpos_icon.png"))
@@ -306,18 +382,19 @@ class BackupApp:
         self.updating = False
         self._build_ui()
         self._refresh_destinations()
+        self._refresh_sources()
         self.auto_usb_var.set(self.config["auto_usb"])
         self.usb_folder_var.set(self.config["usb_folder_name"])
         self.schedule_var.set(self.config["schedule_enabled"])
-        self.time_var.set(self.config["schedule_time"])
+        self.time_var.set(display_clock(self.config["schedule_time"]))
         self.filter_var.set(self.config["filter_enabled"])
-        self.filter_from_var.set(self.config["filter_from"])
-        self.filter_to_var.set(self.config["filter_to"])
+        self.filter_from_var.set(display_datetime(self.config["filter_from"]))
+        self.filter_to_var.set(display_datetime(self.config["filter_to"]))
         self.root.after(15000, self._scheduler_tick)
         self.root.protocol("WM_DELETE_WINDOW", self._close)
 
     def _build_ui(self):
-        bg, card, ink, muted, accent = "#f2f5fa", "#ffffff", "#17263d", "#61718a", "#2563eb"
+        bg, card, ink, muted, accent = "#d4ebdd", "#f3fbf5", "#173e3b", "#567d70", "#188c77"
         self.root.configure(bg=bg)
         style = ttk.Style()
         style.theme_use("clam")
@@ -330,7 +407,7 @@ class BackupApp:
         style.configure("TButton", font=("Segoe UI", 9, "bold"), padding=(12, 8), background="#e9eef7", foreground=ink, borderwidth=0)
         style.map("TButton", background=[("active", "#dbe6f5"), ("disabled", "#edf1f6")])
         style.configure("Primary.TButton", background=accent, foreground="white", padding=(18, 10))
-        style.map("Primary.TButton", background=[("active", "#1d4ed8"), ("disabled", "#94a3b8")], foreground=[("disabled", "white")])
+        style.map("Primary.TButton", background=[("active", "#117461"), ("disabled", "#94a3b8")], foreground=[("disabled", "white")])
         style.configure("Card.TCheckbutton", background=card, foreground=ink, font=("Segoe UI", 10))
         style.map("Card.TCheckbutton", background=[("active", card)])
         style.configure("TEntry", padding=5, fieldbackground="#f6f8fc", bordercolor="#d7e0ed")
@@ -362,8 +439,15 @@ class BackupApp:
             ttk.Label(frame, text=subtitle, style="Muted.TLabel", wraplength=390).pack(anchor="w", pady=(3, 10))
             return frame
 
-        src = panel(content, "Protected folders", "Only these two folders are included in every backup.", 0, 0, padx=(0, 12))
-        ttk.Label(src, text="D:\\data     D:\\data.bak", style="Card.TLabel", font=("Consolas", 11, "bold")).pack(anchor="w")
+        src = panel(content, "Backup sources", "Choose files or folders to copy.", 0, 0, padx=(0, 12))
+        self.source_list = tk.Listbox(src, height=2, selectmode=tk.EXTENDED, relief="flat", font=("Segoe UI", 9))
+        self.source_list.pack(fill="x")
+        source_buttons = ttk.Frame(src, style="Card.TFrame")
+        source_buttons.pack(fill="x", pady=(4, 0))
+        ttk.Button(source_buttons, text="+ File", command=self._add_source_files).pack(side="left")
+        ttk.Button(source_buttons, text="+ Folder", command=self._add_source_folder).pack(side="left", padx=4)
+        ttk.Button(source_buttons, text="Enter path", command=self._add_source_manual).pack(side="left")
+        ttk.Button(source_buttons, text="Remove", command=self._remove_sources).pack(side="left", padx=4)
         dest = panel(content, "Backup destinations", "Choose where your backup copies are saved.", 1, 0, padx=(0, 12))
         self.dest_list = tk.Listbox(dest, height=2, selectmode=tk.EXTENDED, bg="#f6f8fc", fg=ink, selectbackground=accent, selectforeground="white", relief="flat", highlightthickness=1, highlightbackground="#e1e8f2", font=("Segoe UI", 10), activestyle="none")
         self.dest_list.pack(fill="x")
@@ -371,6 +455,7 @@ class BackupApp:
         buttons.pack(fill="x", pady=(10, 0))
         ttk.Button(buttons, text="+ Add destination", command=self._add_destination).pack(side="left")
         ttk.Button(buttons, text="Remove selected", command=self._remove_destinations).pack(side="left", padx=8)
+        ttk.Button(buttons, text="Enter path", command=self._add_destination_manual).pack(side="left")
         ttk.Separator(dest).pack(fill="x", pady=10)
         ttk.Label(dest, text="File modification date", style="Heading.TLabel").pack(anchor="w")
         self.filter_var = tk.BooleanVar()
@@ -381,9 +466,9 @@ class BackupApp:
             range_row = ttk.Frame(dest, style="Card.TFrame")
             range_row.pack(fill="x", pady=(4, 0))
             ttk.Label(range_row, text=label, width=5, style="Card.TLabel").pack(side="left")
-            ttk.Entry(range_row, textvariable=variable, width=18).pack(side="left", padx=(0, 8))
+            ttk.Entry(range_row, textvariable=variable, width=22).pack(side="left", padx=(0, 8))
             ttk.Button(range_row, text="Choose date & time", command=lambda v=variable: DateTimePicker(self.root, v)).pack(side="left")
-        ttk.Label(dest, text="YYYY-MM-DD HH:MM, local time; includes the entire To minute.", style="Muted.TLabel").pack(anchor="w", pady=(5, 0))
+        ttk.Label(dest, text="YYYY-MM-DD hh:mm AM/PM; includes the entire To minute.", style="Muted.TLabel").pack(anchor="w", pady=(5, 0))
 
         usb = panel(content, "USB backup", "Automatically include connected removable drives.", 0, 1)
         self.auto_usb_var = tk.BooleanVar()
@@ -403,8 +488,8 @@ class BackupApp:
         ttk.Checkbutton(right, text="Enable automatic backup", variable=self.schedule_var, style="Card.TCheckbutton").pack(anchor="w")
         time_row = ttk.Frame(right, style="Card.TFrame")
         time_row.pack(fill="x", pady=(9, 0))
-        ttk.Label(time_row, text="Time (24-hour)", style="Card.TLabel").pack(side="left")
-        ttk.Entry(time_row, textvariable=self.time_var, width=8).pack(side="right")
+        ttk.Label(time_row, text="Time (12-hour)", style="Card.TLabel").pack(side="left")
+        ttk.Entry(time_row, textvariable=self.time_var, width=12).pack(side="right")
         ttk.Separator(right).pack(fill="x", pady=15)
         ttk.Label(right, text="Network access", style="Heading.TLabel").pack(anchor="w")
         ttk.Label(right, text="Run the network setup script as administrator first.", style="Muted.TLabel", wraplength=270).pack(anchor="w", pady=(3, 8))
@@ -418,12 +503,50 @@ class BackupApp:
         self.backup_btn.pack(side="left")
         ttk.Button(actions, text="Save settings", command=self._save_settings).pack(side="left", padx=(8, 0))
         ttk.Button(actions, text="Open log", command=self._open_log).pack(side="left", padx=(8, 0))
+        ttk.Button(actions, text="Tutorial", command=self._show_tutorial).pack(side="left", padx=(8, 0))
         self.update_btn = ttk.Button(actions, text="Check for updates", command=self._check_updates)
         self.update_btn.pack(side="right")
         self.status = tk.StringVar(value="Ready to back up your JPOS data.")
         ttk.Label(footer, textvariable=self.status, foreground=muted, wraplength=880).pack(anchor="w")
         self.credit = ttk.Label(footer, text="Developed by renalddevs/arnorld", foreground=muted, font=("Segoe UI", 9))
         self.credit.pack(anchor="e", pady=(5, 0))
+
+    def _refresh_sources(self):
+        self.source_list.delete(0, tk.END)
+        for item in self.config["sources"]:
+            self.source_list.insert(tk.END, item)
+
+    def _add_source_files(self):
+        for path in tk.filedialog.askopenfilenames(title="Choose files to back up"):
+            if path not in self.config["sources"]:
+                self.config["sources"].append(path)
+        self._refresh_sources()
+
+    def _add_source_folder(self):
+        path = tk.filedialog.askdirectory(title="Choose source folder")
+        if path and path not in self.config["sources"]:
+            self.config["sources"].append(path)
+        self._refresh_sources()
+
+    def _add_source_manual(self):
+        path = tk.simpledialog.askstring("Source path", "Enter the full path to a file or folder:", parent=self.root)
+        if path and path.strip() not in self.config["sources"]:
+            self.config["sources"].append(path.strip())
+            self._refresh_sources()
+
+    def _remove_sources(self):
+        for i in reversed(self.source_list.curselection()):
+            del self.config["sources"][i]
+        self._refresh_sources()
+
+    def _add_destination_manual(self):
+        path = tk.simpledialog.askstring("Destination path", "Enter the full path to a destination folder:", parent=self.root)
+        if path and path.strip() not in self.config["destinations"]:
+            self.config["destinations"].append(path.strip())
+            self._refresh_destinations()
+
+    def _show_tutorial(self):
+        messagebox.showinfo("Backup tutorial", "1. Add source files or folders.\n2. Add a destination folder or connect a USB drive.\n3. Optionally choose a modification date and time range.\n4. Click Save settings, then Back up now.\n\nUse 12-hour times with AM or PM. The app validates paths and settings before copying. A filtered backup includes only matching files. Keep the app open for scheduled backups.", parent=self.root)
 
     def _refresh_destinations(self):
         self.dest_list.delete(0, tk.END)
@@ -456,16 +579,22 @@ class BackupApp:
     def _save_settings(self, show=True):
         new = self._collect()
         try:
+            if new["filter_enabled"]:
+                datetime.strptime(new["filter_from"], "%Y-%m-%d %I:%M %p")
+                datetime.strptime(new["filter_to"], "%Y-%m-%d %I:%M %p")
             parse_filter(new)
         except ValueError as exc:
-            messagebox.showerror("Invalid date range", str(exc))
+            messagebox.showerror("Invalid date range", "Use YYYY-MM-DD hh:mm AM/PM and ensure From is not after To.")
             return False
         if new["schedule_enabled"]:
             try:
-                datetime.strptime(new["schedule_time"], "%H:%M")
+                datetime.strptime(new["schedule_time"], "%I:%M %p")
             except ValueError:
-                messagebox.showerror("Invalid time", "Enter time as HH:MM, for example 21:30.")
+                messagebox.showerror("Invalid time", "Enter a 12-hour time, for example 09:30 PM.")
                 return False
+        if new["auto_usb"] and (not new["usb_folder_name"] or new["usb_folder_name"] in (".", "..") or any(ch in new["usb_folder_name"] for ch in '<>:"/\\|?*')):
+            messagebox.showerror("Invalid USB folder", "Enter a folder name without slashes or special characters.")
+            return False
         self.config = new
         save_config(self.config)
         if show:
@@ -485,20 +614,22 @@ class BackupApp:
             if key not in seen:
                 seen.add(key)
                 unique.append(target)
-        if not unique:
-            messagebox.showwarning("No destination", "Add E:\\JPOS_Backup or connect a USB drive.")
+        try:
+            sources = validate_backup_paths(self.config["sources"], unique)
+        except (ValueError, OSError) as exc:
+            messagebox.showerror("Backup requirements not met", str(exc), parent=self.root)
             return
 
         self.busy = True
         self.backup_btn.configure(state="disabled")
         self.status.set("Backup running...")
-        threading.Thread(target=self._backup_worker, args=(unique, parse_filter(self.config)), daemon=True).start()
+        threading.Thread(target=self._backup_worker, args=(unique, parse_filter(self.config), sources), daemon=True).start()
 
-    def _backup_worker(self, targets, modified_range):
+    def _backup_worker(self, targets, modified_range, sources):
         results = []
         for target in targets:
             try:
-                copied, skipped, errors, filtered = copy_sources_to_target(target, modified_range)
+                copied, skipped, errors, filtered = copy_sources_to_target(target, modified_range, sources)
                 results.append(f"{target}: {copied} copied, {skipped} unchanged, {filtered} outside date range, {errors} errors")
                 logging.info("Backup to %s: copied=%s skipped=%s errors=%s", target, copied, skipped, errors)
             except Exception as exc:
@@ -519,7 +650,7 @@ class BackupApp:
         try:
             if self.config.get("schedule_enabled") and not self.busy:
                 now = datetime.now()
-                if now.strftime("%H:%M") == self.config.get("schedule_time") and self.config.get("last_run_date") != now.date().isoformat():
+                if now.strftime("%H:%M") == parse_clock(self.config.get("schedule_time", "")).strftime("%H:%M") and self.config.get("last_run_date") != now.date().isoformat():
                     self._start_backup()
         finally:
             self.root.after(15000, self._scheduler_tick)
@@ -608,6 +739,7 @@ if __name__ == "__main__":
     # filedialog is imported here to keep the UI imports together.
     from tkinter import filedialog
     tk.filedialog = filedialog
+    tk.simpledialog = simpledialog
     root = tk.Tk()
     try:
         ttk.Style().theme_use("vista")
