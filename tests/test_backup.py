@@ -51,7 +51,7 @@ class BackupValidationTests(unittest.TestCase):
             self.assertEqual(start, '2026-12-01 01:58 PM')
             self.assertEqual(end, '2026-12-02 08:36 PM')
             automatic = {'filter_enabled': True, 'filter_auto': True, 'filter_from': start, 'filter_to': end}
-            self.assertIsNone(app.parse_filter(automatic))
+            self.assertIsNotNone(app.parse_filter(automatic))
             newest = source / 'after-scan.txt'
             newest.write_text('after scan')
             destination = root / 'destination'
@@ -72,6 +72,31 @@ class BackupValidationTests(unittest.TestCase):
         self.assertFalse(app.hourly_schedule_due(config, datetime(2026, 12, 2, 21, 0)))
         config.update(schedule_enabled=True, schedule_frequency='Daily')
         self.assertFalse(app.hourly_schedule_due(config, datetime(2026, 12, 2, 21, 0)))
+
+    def test_schedule_window_day_and_overnight(self):
+        config = {"schedule_window_enabled": True, "schedule_window_from": "08:00 AM", "schedule_window_to": "05:00 PM"}
+        self.assertTrue(app.within_schedule_window(config, datetime(2026, 12, 2, 8, 0)))
+        self.assertFalse(app.within_schedule_window(config, datetime(2026, 12, 2, 17, 1)))
+        config.update(schedule_window_from="10:00 PM", schedule_window_to="02:00 AM")
+        self.assertTrue(app.within_schedule_window(config, datetime(2026, 12, 2, 23, 0)))
+        self.assertTrue(app.within_schedule_window(config, datetime(2026, 12, 3, 1, 0)))
+        self.assertFalse(app.within_schedule_window(config, datetime(2026, 12, 3, 12, 0)))
+        config["schedule_window_from"] = "invalid"
+        self.assertFalse(app.within_schedule_window(config, datetime(2026, 12, 3, 1, 0)))
+
+    def test_scheduler_does_not_run_outside_allowed_hours(self):
+        class FixedDateTime(datetime):
+            @classmethod
+            def now(cls):
+                return cls(2026, 12, 2, 20, 0, 15)
+        ui = app.BackupApp.__new__(app.BackupApp)
+        ui.config = {"schedule_enabled": True, "schedule_frequency": "Hourly", "last_hourly_slot": "", "schedule_window_enabled": True, "schedule_window_from": "08:00 AM", "schedule_window_to": "05:00 PM"}
+        ui.busy = ui.updating = False
+        ui.root = Mock()
+        ui._start_backup = Mock()
+        with patch.object(app, "datetime", FixedDateTime):
+            ui._scheduler_tick()
+        ui._start_backup.assert_not_called()
 
     def test_scheduler_starts_only_one_hourly_attempt(self):
         class FixedDateTime(datetime):

@@ -24,7 +24,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from tkinter import messagebox, simpledialog, ttk
 
-APP_VERSION = "1.14.0"
+APP_VERSION = "1.15.0"
 DEFAULT_UPDATE_URL = "https://api.github.com/repos/Renld64/JPOS-Updates/releases/latest"
 
 APP_DATA = Path(os.getenv("APPDATA", str(Path.home()))) / "JPOSDataBackup"
@@ -48,6 +48,9 @@ DEFAULTS = {
     "schedule_enabled": False,
     "schedule_frequency": "Hourly",
     "schedule_time": "20:00",
+    "schedule_window_enabled": False,
+    "schedule_window_from": "08:00 AM",
+    "schedule_window_to": "05:00 PM",
     "last_hourly_slot": "",
     "last_run_date": "",
     "filter_enabled": False,
@@ -150,6 +153,19 @@ def hourly_schedule_due(config, now):
             and now.minute == 0 and config.get("last_hourly_slot") != slot)
 
 
+def within_schedule_window(config, now):
+    """Limit automatic runs to the selected local clock times, including overnight windows."""
+    if not config.get("schedule_window_enabled", False):
+        return True
+    try:
+        start = parse_clock(config.get("schedule_window_from", "")).time()
+        end = parse_clock(config.get("schedule_window_to", "")).time()
+    except ValueError:
+        return False
+    current = now.time().replace(second=0, microsecond=0)
+    return start <= current <= end if start <= end else current >= start or current <= end
+
+
 def schedule_status(config, enabled, frequency, busy, updating, now):
     """Describe the saved schedule without implying unsaved changes are active."""
     if enabled != config.get("schedule_enabled") or frequency != config.get("schedule_frequency"):
@@ -160,6 +176,8 @@ def schedule_status(config, enabled, frequency, busy, updating, now):
         return "Schedule paused while updating."
     if not enabled:
         return "Automatic backup is off."
+    if not within_schedule_window(config, now):
+        return "Outside allowed backup hours."
     if frequency == "Hourly":
         next_hour = (now.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1))
         return f"Hourly active; next check {next_hour.strftime('%I:%M %p')}."
@@ -174,8 +192,11 @@ def display_clock(value):
 
 
 def parse_filter(config):
-    if not config.get("filter_enabled") or config.get("filter_auto", False):
+    if not config.get("filter_enabled"):
         return None
+    if config.get("filter_auto", False):
+        now = datetime.now()
+        return float("-inf"), (now.replace(second=0, microsecond=0) + timedelta(minutes=1)).timestamp()
     try:
         start = parse_datetime(config["filter_from"])
         end = parse_datetime(config["filter_to"])
@@ -523,6 +544,7 @@ class BackupApp:
         self.network_var.set(self.config.get("network_access_path", ""))
         self.auto_date_generation = 0
         self._update_date_mode()
+        self._clock_tick()
         self.root.after(1000, self._show_version_tutorial)
         self.root.after(15000, self._scheduler_tick)
         self.root.after(500, self._find_network_backups)
@@ -558,6 +580,8 @@ class BackupApp:
         header.pack(fill="x", pady=(0, 8))
         self.header_icon = self.app_icon.subsample(4, 4)
         ttk.Label(header, image=self.header_icon).pack(side="left", padx=(0, 14))
+        self.live_clock = tk.StringVar()
+        ttk.Label(header, textvariable=self.live_clock, foreground=muted, font=("Segoe UI", 9)).pack(side="right", anchor="n")
         header_text = ttk.Frame(header)
         header_text.pack(side="left", fill="x", expand=True)
         ttk.Label(header_text, text="JPOS", foreground=accent, font=("Segoe UI", 10, "bold")).pack(anchor="w")
@@ -603,7 +627,8 @@ class BackupApp:
         self.filter_from_var = tk.StringVar()
         self.filter_to_var = tk.StringVar()
         ttk.Checkbutton(dest, text="Only back up files modified within this range", variable=self.filter_var, style="Card.TCheckbutton", command=self._update_date_mode).pack(anchor="w", pady=(4, 2))
-        ttk.Checkbutton(dest, text="Automatically include all source dates", variable=self.auto_filter_var, style="Card.TCheckbutton", command=self._update_date_mode).pack(anchor="w")
+        self.auto_filter_check = ttk.Checkbutton(dest, text="From oldest file to current time", variable=self.auto_filter_var, style="Card.TCheckbutton", command=self._update_date_mode)
+        self.auto_filter_check.pack(anchor="w")
         self.date_widgets = []
         for label, variable in (("From", self.filter_from_var), ("To", self.filter_to_var)):
             range_row = ttk.Frame(dest, style="Card.TFrame")
@@ -614,7 +639,7 @@ class BackupApp:
             button = ttk.Button(range_row, text="Choose date & time", command=lambda v=variable: DateTimePicker(self.root, v))
             button.pack(side="left")
             self.date_widgets.append((entry, button))
-        self.date_help = ttk.Label(dest, text="YYYY-MM-DD hh:mm AM/PM; includes the entire To minute.", style="Muted.TLabel", wraplength=460)
+        self.date_help = ttk.Label(dest, text="File dates only. Schedule hours are set separately.", style="Muted.TLabel", wraplength=460)
         self.date_help.pack(anchor="w", fill="x", pady=(3, 0))
 
         usb = panel(content, "USB backup", "Automatically include connected removable drives.", 0, 1)
@@ -650,7 +675,8 @@ class BackupApp:
         schedule_actions.pack(fill="x", pady=(5, 0))
         self.schedule_backup_btn = ttk.Button(schedule_actions, text="Back up now", command=self._start_backup)
         self.schedule_backup_btn.pack(side="left")
-        self.backup_progress = ttk.Progressbar(schedule_actions, mode="indeterminate", length=110)
+        ttk.Button(schedule_actions, text="Set hours", command=self._configure_schedule_window).pack(side="left", padx=(5, 0))
+        self.backup_progress = ttk.Progressbar(schedule_actions, mode="indeterminate", length=50)
         self.backup_progress.pack(side="left", fill="x", expand=True, padx=(8, 0))
         ttk.Separator(right).pack(fill="x", pady=4)
         ttk.Label(right, text="Network access", style="Heading.TLabel").pack(anchor="w")
@@ -680,6 +706,45 @@ class BackupApp:
         self.credit = ttk.Label(footer, text="Developed by renalddevs/arnorld", foreground=muted, font=("Segoe UI", 9))
         self.credit.pack(anchor="e", pady=(5, 0))
 
+    def _clock_tick(self):
+        now = datetime.now()
+        self.live_clock.set(now.strftime("Local time: %Y-%m-%d %I:%M:%S %p"))
+        if self.filter_var.get() and self.auto_filter_var.get():
+            self.filter_to_var.set(now.strftime("%Y-%m-%d %I:%M %p"))
+        self.root.after(1000, self._clock_tick)
+
+    def _configure_schedule_window(self):
+        dialog = tk.Toplevel(self.root)
+        dialog.title("Automatic backup hours")
+        dialog.transient(self.root)
+        dialog.resizable(False, False)
+        dialog.grab_set()
+        frame = ttk.Frame(dialog, padding=16)
+        frame.pack(fill="both", expand=True)
+        enabled = tk.BooleanVar(value=self.config.get("schedule_window_enabled", False))
+        start = tk.StringVar(value=display_clock(self.config.get("schedule_window_from", "08:00 AM")))
+        end = tk.StringVar(value=display_clock(self.config.get("schedule_window_to", "05:00 PM")))
+        ttk.Checkbutton(frame, text="Limit automatic backups to these hours", variable=enabled).grid(row=0, column=0, columnspan=2, sticky="w")
+        ttk.Label(frame, text="From (AM/PM)").grid(row=1, column=0, sticky="w", pady=5)
+        ttk.Entry(frame, textvariable=start, width=16).grid(row=1, column=1, pady=5)
+        ttk.Label(frame, text="To (AM/PM)").grid(row=2, column=0, sticky="w", pady=5)
+        ttk.Entry(frame, textvariable=end, width=16).grid(row=2, column=1, pady=5)
+        ttk.Label(frame, text="Uses this PC's local time. Manual backups can run anytime.", wraplength=350).grid(row=3, column=0, columnspan=2, sticky="w", pady=5)
+
+        def save_hours():
+            try:
+                from_time = datetime.strptime(start.get().strip(), "%I:%M %p").strftime("%I:%M %p")
+                to_time = datetime.strptime(end.get().strip(), "%I:%M %p").strftime("%I:%M %p")
+            except ValueError:
+                messagebox.showerror("Invalid time", "Enter times such as 08:00 AM and 05:00 PM.", parent=dialog)
+                return
+            self.config.update(schedule_window_enabled=enabled.get(), schedule_window_from=from_time, schedule_window_to=to_time)
+            save_config(self.config)
+            self._refresh_schedule_status()
+            dialog.destroy()
+
+        ttk.Button(frame, text="Save hours", command=save_hours).grid(row=4, column=0, columnspan=2, pady=(8, 0))
+
     def _update_schedule_mode(self):
         self.schedule_time_entry.configure(state="normal" if self.frequency_var.get() == "Daily" else "disabled")
         self._refresh_schedule_status()
@@ -695,10 +760,12 @@ class BackupApp:
             self._update_date_mode()
 
     def _update_date_mode(self):
-        automatic = self.filter_var.get() and self.auto_filter_var.get()
+        enabled = self.filter_var.get()
+        automatic = enabled and self.auto_filter_var.get()
+        self.auto_filter_check.configure(state="normal" if enabled else "disabled")
         for entry, button in self.date_widgets:
-            entry.configure(state="readonly" if automatic else "normal")
-            button.configure(state="disabled" if automatic else "normal")
+            entry.configure(state="disabled" if not enabled else "readonly" if automatic else "normal")
+            button.configure(state="normal" if enabled and not automatic else "disabled")
         self.auto_date_generation += 1
         if not automatic:
             return
@@ -722,13 +789,13 @@ class BackupApp:
         if generation != self.auto_date_generation or not (self.filter_var.get() and self.auto_filter_var.get()):
             return
         self.filter_from_var.set(result[0] if result else "")
-        self.filter_to_var.set(result[1] if result else "")
+        self.filter_to_var.set(datetime.now().strftime("%Y-%m-%d %I:%M %p"))
         if error:
             self.status.set("Could not calculate dates. Check the selected sources.")
         elif result:
-            self.status.set("Automatically including all source dates.")
+            self.status.set("Automatically including files up to the current time.")
         else:
-            self.status.set("No source files found; all dates will be included.")
+            self.status.set("No source files found; check your sources.")
 
     def _add_source_files(self):
         for path in tk.filedialog.askopenfilenames(title="Choose files to back up"):
@@ -760,7 +827,7 @@ class BackupApp:
             self._refresh_destinations()
 
     def _show_tutorial(self):
-        messagebox.showinfo("Backup tutorial", "1. Add source files or folders.\n2. Add a destination folder or connect a USB drive.\n3. Optionally choose a modification date and time range.\n4. Click Save settings, then Back up now.\n\nNetwork access looks for shared JPOS_Backup folders; if none is found, enter the network path manually. Use 12-hour times with AM or PM. Keep the app open for scheduled backups.", parent=self.root)
+        messagebox.showinfo("Backup tutorial", "1. Add source files or folders.\n2. Add a destination folder or connect a USB drive.\n3. Optionally choose a modification date and time range.\n4. Click Save settings, then Back up now. Use Set hours to limit automatic backups; manual backup runs immediately.\n\nNetwork access looks for shared JPOS_Backup folders; if none is found, enter the network path manually. Use 12-hour times with AM or PM. Keep the app open for scheduled backups.", parent=self.root)
 
     def _show_version_tutorial(self):
         if self.config.get("tutorial_seen_version") == APP_VERSION:
@@ -927,7 +994,7 @@ class BackupApp:
 
     def _scheduler_tick(self):
         try:
-            if self.config.get("schedule_enabled") and not self.busy and not self.updating:
+            if self.config.get("schedule_enabled") and not self.busy and not self.updating and within_schedule_window(self.config, datetime.now()):
                 now = datetime.now()
                 slot = now.strftime("%Y-%m-%d %H")
                 if hourly_schedule_due(self.config, now) and getattr(self, "_last_hourly_attempt", "") != slot:
