@@ -24,7 +24,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from tkinter import messagebox, simpledialog, ttk
 
-APP_VERSION = "1.16.0"
+APP_VERSION = "1.17.0"
 DEFAULT_UPDATE_URL = "https://api.github.com/repos/Renld64/JPOS-Updates/releases/latest"
 
 APP_DATA = Path(os.getenv("APPDATA", str(Path.home()))) / "JPOSDataBackup"
@@ -528,6 +528,7 @@ class BackupApp:
         self.config = load_config()
         self.busy = False
         self.updating = False
+        self.schedule_animation_frame = 0
         self._build_ui()
         self._refresh_destinations()
         self._refresh_sources()
@@ -545,6 +546,7 @@ class BackupApp:
         self.auto_date_generation = 0
         self._update_date_mode()
         self._clock_tick()
+        self._animate_schedule_status()
         self.root.after(1000, self._show_version_tutorial)
         self.root.after(15000, self._scheduler_tick)
         self.root.after(500, self._find_network_backups)
@@ -750,7 +752,18 @@ class BackupApp:
         self._refresh_schedule_status()
 
     def _refresh_schedule_status(self):
-        self.schedule_status.set(schedule_status(self.config, self.schedule_var.get(), self.frequency_var.get(), self.busy, self.updating, datetime.now()))
+        message = schedule_status(self.config, self.schedule_var.get(), self.frequency_var.get(), self.busy, self.updating, datetime.now())
+        if self.busy:
+            message = "Copying files" + "." * (self.schedule_animation_frame % 4)
+        elif (self.config.get("schedule_enabled") and self.schedule_var.get()
+              and self.frequency_var.get() == self.config.get("schedule_frequency") and not self.updating):
+            message += " " + ("[O]" if self.schedule_animation_frame % 2 else "[o]")
+        self.schedule_status.set(message)
+
+    def _animate_schedule_status(self):
+        self.schedule_animation_frame += 1
+        self._refresh_schedule_status()
+        self.root.after(500, self._animate_schedule_status)
 
     def _refresh_sources(self):
         self.source_list.delete(0, tk.END)
@@ -850,12 +863,12 @@ class BackupApp:
         controls = ttk.Frame(frame)
         controls.pack(fill="x")
         steps = [
-            (f"What's new in {APP_VERSION}", "See the live local clock and set allowed hours for automatic backups. The schedule panel has a Back up now button and an animated activity bar. The automatic file-date range now ends at the current time."),
+            (f"What's new in {APP_VERSION}", "The schedule status now pulses while monitoring and animates while copying. Use Set hours to limit automatic backups; the clock and automatic file-date range use your PC local time."),
             ("1. Choose your sources", "Use + File, + Folder, or Enter path under Backup sources to choose what to copy."),
             ("2. Choose a destination", "Add a destination folder or enable USB backup. You can enter a path manually."),
             ("3. Choose file dates", "The file modification date controls filter which files are copied. Leave the filter off to include all dates, or choose automatic or manual dates."),
             ("4. Set an automatic schedule", "Enable automatic backup, select Hourly or Daily, and click Save settings. Select Set hours to restrict automatic runs to a local-time window."),
-            ("5. Start or check a backup", "Back up now runs immediately. The animated bar moves while a backup runs; read the result at the bottom or open the log. Keep the app open and the PC awake for scheduled runs."),
+            ("5. Start or check a backup", "Back up now runs immediately. The schedule indicator pulses while monitoring and the bar moves while copying. Read the result below or open the log. Keep the app open and the PC awake for scheduled runs."),
             ("6. Network and updates", "Find shared backups or enter a network path manually. Use Check for updates to install the latest release inside JPOS."),
         ]
         self.tutorial_step = 0

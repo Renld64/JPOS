@@ -46,3 +46,5 @@
 - Version 1.15.0 displays the live PC local time, changes automatic file-date filtering to the oldest source through the current minute, and separates file date filtering from optional Set hours restrictions for automatic backups. Daytime and overnight windows are inclusive to the minute; manual backups bypass the window. Existing installs default to unrestricted hours. Thirteen tests passed and the schedule dialog and 880x760 layout were checked; real long-running schedules were not tested.
 
 - Version 1.16.0 replaces the tutorial message with an animated seven-step guide whose first screen describes recent changes. It opens automatically once after each version change and can be reopened from Tutorial. Tested animation and all navigation steps in the Windows Tk UI; future releases must update the What is new text.
+
+- Version 1.17.0 animates the schedule status while monitoring and changes it to animated Copying files text while a backup runs. The separate progress bar remains active during copying. Verified actual Tk status changes on Windows; animation only indicates activity, not a successful copy.
