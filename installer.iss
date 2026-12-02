@@ -1,5 +1,5 @@
 #define AppName "JPOS Data Backup"
-#define AppVersion "1.6.0"
+#define AppVersion "1.7.0"
 #define AppExeName "JPOS_Data_Backup.exe"
 
 [Setup]
@@ -15,6 +15,7 @@ OutputBaseFilename=JPOS_Data_Backup_Setup_{#AppVersion}
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+SetupIconFile=assets\jpos_icon.ico
 UninstallDisplayIcon={app}\{#AppExeName}
 CloseApplications=yes
 

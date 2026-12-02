@@ -27,7 +27,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from tkinter import messagebox, ttk
 
-APP_VERSION = "1.6.0"
+APP_VERSION = "1.7.0"
 DEFAULT_UPDATE_URL = "https://api.github.com/repos/Renld64/JPOS-Updates/releases/latest"
 
 APP_DATA = Path(os.getenv("APPDATA", str(Path.home()))) / "JPOSDataBackup"
@@ -298,7 +298,9 @@ class BackupApp:
         self.root = root
         self.root.title("JPOS Data Backup — D:\\data + D:\\data.bak")
         self.root.geometry("980x760")
-        self.root.minsize(880, 700)
+        self.root.minsize(880, 760)
+        self.app_icon = tk.PhotoImage(file=str(Path(__file__).resolve().parent / "assets" / "jpos_icon.png"))
+        self.root.iconphoto(True, self.app_icon)
         self.config = load_config()
         self.busy = False
         self.updating = False
@@ -337,10 +339,16 @@ class BackupApp:
         main.pack(fill="both", expand=True)
         header = ttk.Frame(main)
         header.pack(fill="x", pady=(0, 16))
-        ttk.Label(header, text="JPOS", foreground=accent, font=("Segoe UI", 10, "bold")).pack(anchor="w")
-        ttk.Label(header, text="Data Backup", font=("Segoe UI", 23, "bold")).pack(anchor="w")
-        ttk.Label(header, text="Keep your essential JPOS data protected and accessible.", foreground=muted).pack(anchor="w")
+        self.header_icon = self.app_icon.subsample(4, 4)
+        ttk.Label(header, image=self.header_icon).pack(side="left", padx=(0, 14))
+        header_text = ttk.Frame(header)
+        header_text.pack(side="left", fill="x", expand=True)
+        ttk.Label(header_text, text="JPOS", foreground=accent, font=("Segoe UI", 10, "bold")).pack(anchor="w")
+        ttk.Label(header_text, text="Data Backup", font=("Segoe UI", 23, "bold")).pack(anchor="w")
+        ttk.Label(header_text, text="Keep your essential JPOS data protected and accessible.", foreground=muted).pack(anchor="w")
 
+        footer = ttk.Frame(main)
+        footer.pack(side="bottom", fill="x")
         content = ttk.Frame(main)
         content.pack(fill="both", expand=True)
         content.columnconfigure(0, weight=3, uniform="columns")
@@ -357,8 +365,8 @@ class BackupApp:
         src = panel(content, "Protected folders", "Only these two folders are included in every backup.", 0, 0, padx=(0, 12))
         ttk.Label(src, text="D:\\data     D:\\data.bak", style="Card.TLabel", font=("Consolas", 11, "bold")).pack(anchor="w")
         dest = panel(content, "Backup destinations", "Choose where your backup copies are saved.", 1, 0, padx=(0, 12))
-        self.dest_list = tk.Listbox(dest, height=4, selectmode=tk.EXTENDED, bg="#f6f8fc", fg=ink, selectbackground=accent, selectforeground="white", relief="flat", highlightthickness=1, highlightbackground="#e1e8f2", font=("Segoe UI", 10), activestyle="none")
-        self.dest_list.pack(fill="both", expand=True, ipady=6)
+        self.dest_list = tk.Listbox(dest, height=2, selectmode=tk.EXTENDED, bg="#f6f8fc", fg=ink, selectbackground=accent, selectforeground="white", relief="flat", highlightthickness=1, highlightbackground="#e1e8f2", font=("Segoe UI", 10), activestyle="none")
+        self.dest_list.pack(fill="x")
         buttons = ttk.Frame(dest, style="Card.TFrame")
         buttons.pack(fill="x", pady=(10, 0))
         ttk.Button(buttons, text="+ Add destination", command=self._add_destination).pack(side="left")
@@ -404,7 +412,7 @@ class BackupApp:
         ttk.Label(right, text=network_path, style="Card.TLabel", font=("Consolas", 9)).pack(anchor="w")
         ttk.Button(right, text="Copy network path", command=lambda: (self.root.clipboard_clear(), self.root.clipboard_append(network_path), self.status.set("Network path copied."))).pack(anchor="w", pady=(8, 0))
 
-        actions = ttk.Frame(main)
+        actions = ttk.Frame(footer)
         actions.pack(fill="x", pady=(4, 8))
         self.backup_btn = ttk.Button(actions, text="Back up now", style="Primary.TButton", command=self._start_backup)
         self.backup_btn.pack(side="left")
@@ -413,7 +421,9 @@ class BackupApp:
         self.update_btn = ttk.Button(actions, text="Check for updates", command=self._check_updates)
         self.update_btn.pack(side="right")
         self.status = tk.StringVar(value="Ready to back up your JPOS data.")
-        ttk.Label(main, textvariable=self.status, foreground=muted, wraplength=880).pack(anchor="w")
+        ttk.Label(footer, textvariable=self.status, foreground=muted, wraplength=880).pack(anchor="w")
+        self.credit = ttk.Label(footer, text="Developed by renalddevs/arnorld", foreground=muted, font=("Segoe UI", 9))
+        self.credit.pack(anchor="e", pady=(5, 0))
 
     def _refresh_destinations(self):
         self.dest_list.delete(0, tk.END)
