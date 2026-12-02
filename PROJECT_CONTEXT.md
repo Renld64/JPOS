@@ -10,3 +10,5 @@
 - Version 1.3.0 download and digest verification were tested with simulated content; live release metadata was checked.
 
 - Version 1.3.1 removes the update address prompt; downloading and manual replacement remain unchanged.
+
+- Inno Setup script `installer.iss` builds a per-user installer with Start menu and optional desktop shortcuts. Installer and uninstaller were tested in a temporary directory; settings remain in APPDATA. Release v1.3.1 includes both installer and standalone executable. In-app updates currently download the standalone executable and do not run the installer.
