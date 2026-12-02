@@ -20,11 +20,11 @@ import threading
 import tkinter as tk
 import urllib.request
 import urllib.parse
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from tkinter import messagebox, ttk
 
-APP_VERSION = "1.3.1"
+APP_VERSION = "1.4.0"
 DEFAULT_UPDATE_URL = "https://api.github.com/repos/Renld64/JPOS/releases/latest"
 
 APP_DATA = Path(os.getenv("APPDATA", str(Path.home()))) / "JPOSDataBackup"
@@ -47,7 +47,23 @@ DEFAULTS = {
     "schedule_enabled": False,
     "schedule_time": "20:00",
     "last_run_date": "",
+    "filter_enabled": False,
+    "filter_from": "",
+    "filter_to": "",
 }
+
+
+def parse_filter(config):
+    if not config.get("filter_enabled"):
+        return None
+    try:
+        start = datetime.strptime(config["filter_from"], "%Y-%m-%d %H:%M")
+        end = datetime.strptime(config["filter_to"], "%Y-%m-%d %H:%M")
+    except (ValueError, KeyError):
+        raise ValueError("Enter both dates and times as YYYY-MM-DD HH:MM.")
+    if end < start:
+        raise ValueError("The To date and time must be after or equal to From.")
+    return start.timestamp(), (end + timedelta(minutes=1)).timestamp()
 
 
 def version_tuple(value):
@@ -140,10 +156,10 @@ def get_removable_drives():
     return drives
 
 
-def copy_sources_to_target(target_base):
+def copy_sources_to_target(target_base, modified_range=None):
     target_base = Path(target_base)
     target_base.mkdir(parents=True, exist_ok=True)
-    copied = skipped = errors = 0
+    copied = skipped = errors = filtered = 0
 
     for source in SOURCE_FOLDERS:
         if not source.is_dir():
@@ -161,19 +177,23 @@ def copy_sources_to_target(target_base):
                 src_file = root_path / filename
                 dst_file = target_root / relative / filename
                 try:
-                    dst_file.parent.mkdir(parents=True, exist_ok=True)
+                    src_stat = src_file.stat()
+                    if modified_range and not (modified_range[0] <= src_stat.st_mtime < modified_range[1]):
+                        filtered += 1
+                        continue
                     if dst_file.exists():
-                        src_stat, dst_stat = src_file.stat(), dst_file.stat()
+                        dst_stat = dst_file.stat()
                         if src_stat.st_size == dst_stat.st_size and abs(src_stat.st_mtime - dst_stat.st_mtime) < 1:
                             skipped += 1
                             continue
+                    dst_file.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(src_file, dst_file)
                     copied += 1
                 except Exception:
                     logging.exception("Copy failed: %s", src_file)
                     errors += 1
 
-    return copied, skipped, errors
+    return copied, skipped, errors, filtered
 
 
 class BackupApp:
@@ -190,6 +210,9 @@ class BackupApp:
         self.usb_folder_var.set(self.config["usb_folder_name"])
         self.schedule_var.set(self.config["schedule_enabled"])
         self.time_var.set(self.config["schedule_time"])
+        self.filter_var.set(self.config["filter_enabled"])
+        self.filter_from_var.set(self.config["filter_from"])
+        self.filter_to_var.set(self.config["filter_to"])
         self.root.after(15000, self._scheduler_tick)
         self.root.protocol("WM_DELETE_WINDOW", self._close)
 
@@ -242,6 +265,19 @@ class BackupApp:
         buttons.pack(fill="x", pady=(10, 0))
         ttk.Button(buttons, text="+ Add destination", command=self._add_destination).pack(side="left")
         ttk.Button(buttons, text="Remove selected", command=self._remove_destinations).pack(side="left", padx=8)
+        ttk.Separator(dest).pack(fill="x", pady=10)
+        ttk.Label(dest, text="File modification date", style="Heading.TLabel").pack(anchor="w")
+        self.filter_var = tk.BooleanVar()
+        self.filter_from_var = tk.StringVar()
+        self.filter_to_var = tk.StringVar()
+        ttk.Checkbutton(dest, text="Only back up files modified within this range", variable=self.filter_var, style="Card.TCheckbutton").pack(anchor="w", pady=(4, 2))
+        range_row = ttk.Frame(dest, style="Card.TFrame")
+        range_row.pack(fill="x", pady=(3, 0))
+        ttk.Label(range_row, text="From", style="Card.TLabel").pack(side="left")
+        ttk.Entry(range_row, textvariable=self.filter_from_var, width=18).pack(side="left", padx=(5, 12))
+        ttk.Label(range_row, text="To", style="Card.TLabel").pack(side="left")
+        ttk.Entry(range_row, textvariable=self.filter_to_var, width=18).pack(side="left", padx=5)
+        ttk.Label(dest, text="YYYY-MM-DD HH:MM, local time; includes the entire To minute.", style="Muted.TLabel").pack(anchor="w", pady=(5, 0))
 
         usb = panel(content, "USB backup", "Automatically include connected removable drives.", 0, 1)
         self.auto_usb_var = tk.BooleanVar()
@@ -304,10 +340,18 @@ class BackupApp:
             "usb_folder_name": self.usb_folder_var.get().strip() or "JPOS_Backup",
             "schedule_enabled": self.schedule_var.get(),
             "schedule_time": self.time_var.get().strip(),
+            "filter_enabled": self.filter_var.get(),
+            "filter_from": self.filter_from_var.get().strip(),
+            "filter_to": self.filter_to_var.get().strip(),
         }
 
     def _save_settings(self, show=True):
         new = self._collect()
+        try:
+            parse_filter(new)
+        except ValueError as exc:
+            messagebox.showerror("Invalid date range", str(exc))
+            return False
         if new["schedule_enabled"]:
             try:
                 datetime.strptime(new["schedule_time"], "%H:%M")
@@ -340,14 +384,14 @@ class BackupApp:
         self.busy = True
         self.backup_btn.configure(state="disabled")
         self.status.set("Backup running...")
-        threading.Thread(target=self._backup_worker, args=(unique,), daemon=True).start()
+        threading.Thread(target=self._backup_worker, args=(unique, parse_filter(self.config)), daemon=True).start()
 
-    def _backup_worker(self, targets):
+    def _backup_worker(self, targets, modified_range):
         results = []
         for target in targets:
             try:
-                copied, skipped, errors = copy_sources_to_target(target)
-                results.append(f"{target}: {copied} copied, {skipped} unchanged, {errors} errors")
+                copied, skipped, errors, filtered = copy_sources_to_target(target, modified_range)
+                results.append(f"{target}: {copied} copied, {skipped} unchanged, {filtered} outside date range, {errors} errors")
                 logging.info("Backup to %s: copied=%s skipped=%s errors=%s", target, copied, skipped, errors)
             except Exception as exc:
                 logging.exception("Destination failed: %s", target)

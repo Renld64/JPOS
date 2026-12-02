@@ -2,7 +2,7 @@
 
 ## Windows executable
 
-For an installed copy, run `JPOS_Data_Backup_Setup_1.3.1.exe` from the GitHub release. Setup installs for the current Windows user, adds a Start menu shortcut and an uninstall entry, and can optionally create a desktop shortcut. Settings and logs remain in `%APPDATA%\JPOSDataBackup` after uninstalling.
+For an installed copy, run `JPOS_Data_Backup_Setup_1.4.0.exe` from the GitHub release. Setup installs for the current Windows user, adds a Start menu shortcut and an uninstall entry, and can optionally create a desktop shortcut. Settings and logs remain in `%APPDATA%\JPOSDataBackup` after uninstalling.
 
 Double-click `dist\JPOS_Data_Backup.exe` to run the app. Python is not required on the target Windows PC. Copy `setup_network_share.bat` separately if you want to set up network sharing; it still needs administrator rights.
 
@@ -59,6 +59,10 @@ No third-party Python packages are required.
 3. Leave USB auto-detection enabled if you want an additional copy when a USB flash drive is connected.
 4. Click **Save Settings**.
 5. Click **BACK UP NOW** and check the result.
+
+## Filter files by modification date
+
+Optionally enable **Only back up files modified within this range** and enter From and To as `YYYY-MM-DD HH:MM` in the computer's local time. The full To minute is included. The filter applies to both manual and scheduled backups, and does not delete files already in a destination. Turn it off to back up all eligible files again. A filtered backup is not a complete copy of the source folders.
 
 ## Daily schedule
 
