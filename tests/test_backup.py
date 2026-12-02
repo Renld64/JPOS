@@ -127,6 +127,30 @@ class BackupValidationTests(unittest.TestCase):
         with patch('app.subprocess.run', return_value=SimpleNamespace(returncode=1, stdout='')), patch('app.socket.socket', side_effect=OSError):
             self.assertEqual(app.discover_network_backups(), [])
 
+    def test_schedule_button_and_animation_follow_backup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "file.txt"
+            source.write_text("test")
+            destination = Path(directory) / "destination"
+            destination.mkdir()
+            config = dict(app.DEFAULTS, sources=[str(source)], destinations=[str(destination)], auto_usb=False)
+            with patch.object(app, "load_config", return_value=config), patch.object(app, "save_config"), patch.object(app.threading, "Thread"), patch.object(app.messagebox, "showinfo"):
+                root = tk.Tk()
+                try:
+                    ui = app.BackupApp(root)
+                    ui.schedule_backup_btn.invoke()
+                    self.assertTrue(ui.busy)
+                    self.assertEqual(str(ui.schedule_backup_btn["state"]), "disabled")
+                    root.after(200, root.quit)
+                    root.mainloop()
+                    self.assertGreater(float(ui.backup_progress["value"]), 0)
+                    ui._finish_backup(["test result"], scheduled=True)
+                    self.assertFalse(ui.busy)
+                    self.assertEqual(str(ui.schedule_backup_btn["state"]), "normal")
+                    self.assertEqual(float(ui.backup_progress["value"]), 0)
+                finally:
+                    root.destroy()
+
     def test_invalid_inputs_do_not_start_copy(self):
         root = tk.Tk()
         try:

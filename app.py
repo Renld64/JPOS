@@ -24,7 +24,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from tkinter import messagebox, simpledialog, ttk
 
-APP_VERSION = "1.13.0"
+APP_VERSION = "1.14.0"
 DEFAULT_UPDATE_URL = "https://api.github.com/repos/Renld64/JPOS-Updates/releases/latest"
 
 APP_DATA = Path(os.getenv("APPDATA", str(Path.home()))) / "JPOSDataBackup"
@@ -646,7 +646,13 @@ class BackupApp:
         ttk.Label(time_row, text="Daily time (12-hour)", style="Card.TLabel").pack(side="left")
         self.schedule_time_entry = ttk.Entry(time_row, textvariable=self.time_var, width=12)
         self.schedule_time_entry.pack(side="right")
-        ttk.Separator(right).pack(fill="x", pady=8)
+        schedule_actions = ttk.Frame(right, style="Card.TFrame")
+        schedule_actions.pack(fill="x", pady=(5, 0))
+        self.schedule_backup_btn = ttk.Button(schedule_actions, text="Back up now", command=self._start_backup)
+        self.schedule_backup_btn.pack(side="left")
+        self.backup_progress = ttk.Progressbar(schedule_actions, mode="indeterminate", length=110)
+        self.backup_progress.pack(side="left", fill="x", expand=True, padx=(8, 0))
+        ttk.Separator(right).pack(fill="x", pady=4)
         ttk.Label(right, text="Network access", style="Heading.TLabel").pack(anchor="w")
         self.network_status = tk.StringVar(value="Looking for shared backups...")
         ttk.Label(right, textvariable=self.network_status, style="Muted.TLabel", wraplength=275).pack(anchor="w", pady=(3, 6))
@@ -889,6 +895,8 @@ class BackupApp:
         self.busy = True
         self._refresh_schedule_status()
         self.backup_btn.configure(state="disabled")
+        self.schedule_backup_btn.configure(state="disabled")
+        self.backup_progress.start(80)
         self.status.set("Backup running...")
         threading.Thread(target=self._backup_worker, args=(unique, parse_filter(self.config), sources, scheduled), daemon=True).start()
 
@@ -908,6 +916,8 @@ class BackupApp:
         self.busy = False
         self._refresh_schedule_status()
         self.backup_btn.configure(state="normal")
+        self.schedule_backup_btn.configure(state="normal")
+        self.backup_progress.stop()
         summary = "Backup finished. " + " | ".join(results)
         self.status.set(summary)
         self.config["last_run_date"] = datetime.now().date().isoformat()
