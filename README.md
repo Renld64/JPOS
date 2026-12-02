@@ -4,7 +4,7 @@ A Windows backup app for selected files and folders. Existing users keep their s
 
 ## Getting started
 
-1. Install `JPOS_Data_Backup_Setup_1.8.1.exe` and open JPOS Data Backup. The **Tutorial** button gives an in-app guide.
+1. Install `JPOS_Data_Backup_Setup_1.9.0.exe` and open JPOS Data Backup. The **Tutorial** button gives an in-app guide.
 2. Add source files or folders with **+ File**, **+ Folder**, or **Enter path**. Remove sources you do not need.
 3. Add a destination folder with **Add destination** or **Enter path**. The parent folder must exist. Optional USB backup uses a folder on detected removable drives.
 4. Optionally enable the modification date filter and choose From and To. Use local 12-hour times with AM or PM; the entire To minute is included. The filter applies to manual and scheduled backups and creates a partial backup.
@@ -12,7 +12,7 @@ A Windows backup app for selected files and folders. Existing users keep their s
 
 For daily backups, enable the schedule and enter a 12-hour time such as `09:30 PM`. Keep the app open and Windows awake. Copying an actively written database may be inconsistent; use the JPOS application's built-in export where available.
 
-Settings and logs are stored in `%APPDATA%\JPOSDataBackup`. Uninstall removes the app but keeps backups, settings, and logs. For network access, `setup_network_share.bat` shares `E:\JPOS_Backup` read-only with Everyone; use only on a trusted private network. The share script does not automatically follow a changed destination.
+Settings and logs are stored in `%APPDATA%\JPOSDataBackup`. Uninstall removes the app but keeps backups, settings, and logs. For network access, `setup_network_share.bat` shares `E:\JPOS_Backup` read-only with Everyone; use only on a trusted private network. The share script does not automatically follow a changed destination. On another PC, Network access looks for advertised `JPOS_Backup` shares automatically; select a detected path and click Open. If detection is unavailable or finds nothing, enter a UNC path such as `\\JPOS-PC\JPOS_Backup` manually and save settings. The share must already be configured on the source PC; discovery and opening depend on network settings and permissions. The supplied share is read-only and is intended for opening or copying backups, not receiving new backups.
 
 ## Updates
 

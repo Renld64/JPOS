@@ -5,21 +5,26 @@ import base64
 import calendar
 import copy
 import hashlib
+import ipaddress
 import json
 import logging
 import os
+import re
 import shutil
+import socket
 import subprocess
 import tempfile
 import threading
+import time
 import tkinter as tk
 import urllib.request
 import urllib.parse
+import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
 from tkinter import messagebox, simpledialog, ttk
 
-APP_VERSION = "1.8.1"
+APP_VERSION = "1.9.0"
 DEFAULT_UPDATE_URL = "https://api.github.com/repos/Renld64/JPOS-Updates/releases/latest"
 
 APP_DATA = Path(os.getenv("APPDATA", str(Path.home()))) / "JPOSDataBackup"
@@ -46,7 +51,65 @@ DEFAULTS = {
     "filter_enabled": False,
     "filter_from": "",
     "filter_to": "",
+    "network_access_path": "",
 }
+
+
+def discover_network_backups():
+    """Find advertised JPOS_Backup SMB shares using Windows discovery."""
+    def run_net(*args):
+        return subprocess.run(["net", *args], capture_output=True, text=True, errors="replace", timeout=5, creationflags=subprocess.CREATE_NO_WINDOW)
+
+    hosts = []
+    try:
+        listing = run_net("view")
+        if listing.returncode == 0:
+            for line in listing.stdout.splitlines():
+                match = re.match(r"^\s*\\\\([A-Za-z0-9_.-]+)(?:\s|$)", line)
+                if match:
+                    host = match.group(1)
+                    if host.casefold() != os.environ.get("COMPUTERNAME", "").casefold() and host not in hosts:
+                        hosts.append(host)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    # WS-Discovery works on many modern Windows networks without the legacy browser.
+    probe = (f'<?xml version="1.0" encoding="UTF-8"?>'
+             f'<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" '
+             f'xmlns:a="http://schemas.xmlsoap.org/ws/2004/08/addressing" '
+             f'xmlns:d="http://schemas.xmlsoap.org/ws/2005/04/discovery">'
+             f'<s:Header><a:MessageID>urn:uuid:{uuid.uuid4()}</a:MessageID>'
+             f'<a:To>urn:schemas-xmlsoap-org:ws:2005:04:discovery</a:To>'
+             f'<a:Action>http://schemas.xmlsoap.org/ws/2005/04/discovery/Probe</a:Action>'
+             f'</s:Header><s:Body><d:Probe/></s:Body></s:Envelope>').encode("utf-8")
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP) as sock:
+            sock.settimeout(0.5)
+            sock.sendto(probe, ("239.255.255.250", 3702))
+            until = time.monotonic() + 3
+            while time.monotonic() < until:
+                try:
+                    data, address = sock.recvfrom(65535)
+                except socket.timeout:
+                    continue
+                if b"ProbeMatches" not in data:
+                    continue
+                address = str(ipaddress.IPv4Address(address[0]))
+                if address not in hosts:
+                    hosts.append(address)
+    except (OSError, ValueError):
+        pass
+    found = []
+    deadline = time.monotonic() + 20
+    for host in hosts[:64]:
+        if time.monotonic() >= deadline:
+            break
+        try:
+            shares = run_net("view", "\\\\" + host)
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        if shares.returncode == 0 and any(re.match(r"^\s*JPOS_Backup\s+", line, re.IGNORECASE) for line in shares.stdout.splitlines()):
+            found.append("\\\\" + host + "\\JPOS_Backup")
+    return found
 
 
 def parse_datetime(value):
@@ -390,7 +453,9 @@ class BackupApp:
         self.filter_var.set(self.config["filter_enabled"])
         self.filter_from_var.set(display_datetime(self.config["filter_from"]))
         self.filter_to_var.set(display_datetime(self.config["filter_to"]))
+        self.network_var.set(self.config.get("network_access_path", ""))
         self.root.after(15000, self._scheduler_tick)
+        self.root.after(500, self._find_network_backups)
         self.root.protocol("WM_DELETE_WINDOW", self._close)
 
     def _build_ui(self):
@@ -492,10 +557,17 @@ class BackupApp:
         ttk.Entry(time_row, textvariable=self.time_var, width=12).pack(side="right")
         ttk.Separator(right).pack(fill="x", pady=15)
         ttk.Label(right, text="Network access", style="Heading.TLabel").pack(anchor="w")
-        ttk.Label(right, text="Run the network setup script as administrator first.", style="Muted.TLabel", wraplength=270).pack(anchor="w", pady=(3, 8))
-        network_path = rf"\\{os.environ.get('COMPUTERNAME', 'JPOS-PC')}\JPOS_Backup"
-        ttk.Label(right, text=network_path, style="Card.TLabel", font=("Consolas", 9)).pack(anchor="w")
-        ttk.Button(right, text="Copy network path", command=lambda: (self.root.clipboard_clear(), self.root.clipboard_append(network_path), self.status.set("Network path copied."))).pack(anchor="w", pady=(8, 0))
+        self.network_status = tk.StringVar(value="Looking for shared backups...")
+        ttk.Label(right, textvariable=self.network_status, style="Muted.TLabel", wraplength=275).pack(anchor="w", pady=(3, 6))
+        self.network_var = tk.StringVar()
+        self.network_paths = ttk.Combobox(right, textvariable=self.network_var, width=30)
+        self.network_paths.pack(fill="x")
+        ttk.Label(right, text="Enter a network path if detection fails.", style="Muted.TLabel").pack(anchor="w", pady=(3, 0))
+        network_actions = ttk.Frame(right, style="Card.TFrame")
+        network_actions.pack(anchor="w", pady=(6, 0))
+        self.find_network_btn = ttk.Button(network_actions, text="Find backups", command=self._find_network_backups)
+        self.find_network_btn.pack(side="left")
+        ttk.Button(network_actions, text="Open", command=self._open_network_backup).pack(side="left", padx=(5, 0))
 
         actions = ttk.Frame(footer)
         actions.pack(fill="x", pady=(4, 8))
@@ -546,7 +618,43 @@ class BackupApp:
             self._refresh_destinations()
 
     def _show_tutorial(self):
-        messagebox.showinfo("Backup tutorial", "1. Add source files or folders.\n2. Add a destination folder or connect a USB drive.\n3. Optionally choose a modification date and time range.\n4. Click Save settings, then Back up now.\n\nUse 12-hour times with AM or PM. The app validates paths and settings before copying. A filtered backup includes only matching files. Keep the app open for scheduled backups.", parent=self.root)
+        messagebox.showinfo("Backup tutorial", "1. Add source files or folders.\n2. Add a destination folder or connect a USB drive.\n3. Optionally choose a modification date and time range.\n4. Click Save settings, then Back up now.\n\nNetwork access looks for shared JPOS_Backup folders; if none is found, enter the network path manually. Use 12-hour times with AM or PM. Keep the app open for scheduled backups.", parent=self.root)
+
+    def _find_network_backups(self):
+        if getattr(self, "network_searching", False):
+            return
+        self.network_searching = True
+        self.find_network_btn.configure(state="disabled")
+        self.network_status.set("Looking for shared backups...")
+        threading.Thread(target=self._network_worker, daemon=True).start()
+
+    def _network_worker(self):
+        try:
+            paths = discover_network_backups()
+            self.root.after(0, lambda: self._finish_network_search(paths))
+        except (OSError, subprocess.TimeoutExpired):
+            self.root.after(0, lambda: self._finish_network_search([]))
+
+    def _finish_network_search(self, paths):
+        self.network_searching = False
+        self.find_network_btn.configure(state="normal")
+        self.network_paths.configure(values=paths)
+        if paths:
+            if not self.network_var.get().strip():
+                self.network_var.set(paths[0])
+            self.network_status.set(f"Found {len(paths)} shared backup folder(s). Select one to open.")
+        else:
+            self.network_status.set("No shared backup detected. Configure the path manually below.")
+
+    def _open_network_backup(self):
+        path = self.network_var.get().strip()
+        if not path.startswith("\\\\") or len(path.strip("\\").split("\\")) < 2:
+            messagebox.showerror("Network path needed", "Enter a network share path, for example \\\\JPOS-PC\\JPOS_Backup.", parent=self.root)
+            return
+        try:
+            os.startfile(path)
+        except OSError as exc:
+            messagebox.showerror("Cannot open network backup", f"Could not open {path}. Check the shared folder, connection, and access permissions.\n\n{exc}", parent=self.root)
 
     def _refresh_destinations(self):
         self.dest_list.delete(0, tk.END)
@@ -574,6 +682,7 @@ class BackupApp:
             "filter_enabled": self.filter_var.get(),
             "filter_from": self.filter_from_var.get().strip(),
             "filter_to": self.filter_to_var.get().strip(),
+            "network_access_path": self.network_var.get().strip(),
         }
 
     def _save_settings(self, show=True):

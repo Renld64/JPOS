@@ -28,3 +28,5 @@
 - Version 1.8.0 adds configurable source files and folders and manually entered destinations, preflight validation, a tutorial, 12-hour date/time entry, a mint theme, and a transparent logo reconstructed from the provided low-resolution reference. Existing configurations keep the previous D: defaults unless changed.
 
 - Version 1.8.1 assigns the enhanced transparent `assets/windows_app_logo.png` as the Windows application icon; the in-app header image and installer icon remain unchanged. The packaged app opened and the header asset matched the previous release.
+
+- Version 1.9.0 searches for advertised JPOS_Backup shares on the local network using Windows browsing and WS-Discovery, and provides an editable UNC path when discovery fails. It opens the existing share; it does not configure sharing or grant write access. Discovery was simulated, not verified across two PCs.

@@ -1,7 +1,8 @@
-﻿import tempfile
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+from types import SimpleNamespace
 import tkinter as tk
 import app
 
@@ -30,6 +31,14 @@ class BackupValidationTests(unittest.TestCase):
             for sources, targets in (([], [str(destination)]), ([str(root / 'missing')], [str(destination)]), ([str(source)], [str(source / 'sub')]), ([str(source)], [str(root / 'missing-parent' / 'dest')])):
                 with self.assertRaises(ValueError):
                     app.validate_backup_paths(sources, targets)
+
+    def test_network_share_discovery_and_manual_fallback(self):
+        listing = SimpleNamespace(returncode=0, stdout="Server Name   Remark\n\\\\SHOP-PC   Store\n")
+        share = SimpleNamespace(returncode=0, stdout="Share name  Type\nJPOS_Backup   Disk\n")
+        with patch('app.subprocess.run', side_effect=[listing, share]), patch('app.socket.socket', side_effect=OSError):
+            self.assertEqual(app.discover_network_backups(), [r'\\SHOP-PC\JPOS_Backup'])
+        with patch('app.subprocess.run', return_value=SimpleNamespace(returncode=1, stdout='')), patch('app.socket.socket', side_effect=OSError):
+            self.assertEqual(app.discover_network_backups(), [])
 
     def test_invalid_inputs_do_not_start_copy(self):
         root = tk.Tk()
