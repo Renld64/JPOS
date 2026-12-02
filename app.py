@@ -11,6 +11,7 @@ Destinations:
 
 import ctypes
 import base64
+import calendar
 import hashlib
 import json
 import logging
@@ -26,7 +27,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from tkinter import messagebox, ttk
 
-APP_VERSION = "1.5.0"
+APP_VERSION = "1.6.0"
 DEFAULT_UPDATE_URL = "https://api.github.com/repos/Renld64/JPOS-Updates/releases/latest"
 
 APP_DATA = Path(os.getenv("APPDATA", str(Path.home()))) / "JPOSDataBackup"
@@ -66,6 +67,81 @@ def parse_filter(config):
     if end < start:
         raise ValueError("The To date and time must be after or equal to From.")
     return start.timestamp(), (end + timedelta(minutes=1)).timestamp()
+
+
+class DateTimePicker(tk.Toplevel):
+    """Calendar and 24-hour time picker for a date-time StringVar."""
+
+    def __init__(self, parent, variable):
+        super().__init__(parent)
+        self.title("Choose date and time")
+        self.resizable(False, False)
+        self.transient(parent)
+        self.variable = variable
+        try:
+            selected = datetime.strptime(variable.get(), "%Y-%m-%d %H:%M")
+        except ValueError:
+            selected = datetime.now().replace(second=0, microsecond=0)
+        self.selected = selected
+        self.year, self.month = selected.year, selected.month
+        self.hour = tk.StringVar(value=f"{selected.hour:02d}")
+        self.minute = tk.StringVar(value=f"{selected.minute:02d}")
+        outer = ttk.Frame(self, padding=14)
+        outer.pack(fill="both", expand=True)
+        nav = ttk.Frame(outer)
+        nav.pack(fill="x")
+        ttk.Button(nav, text="‹", width=3, command=lambda: self._move_month(-1)).pack(side="left")
+        self.month_label = ttk.Label(nav, anchor="center", font=("Segoe UI", 11, "bold"))
+        self.month_label.pack(side="left", fill="x", expand=True)
+        ttk.Button(nav, text="›", width=3, command=lambda: self._move_month(1)).pack(side="right")
+        self.calendar_frame = ttk.Frame(outer)
+        self.calendar_frame.pack(pady=8)
+        time_row = ttk.Frame(outer)
+        time_row.pack(pady=(4, 10))
+        ttk.Label(time_row, text="Time (24-hour)").pack(side="left", padx=(0, 10))
+        ttk.Spinbox(time_row, from_=0, to=23, wrap=True, width=3, format="%02.0f", textvariable=self.hour).pack(side="left")
+        ttk.Label(time_row, text=":").pack(side="left")
+        ttk.Spinbox(time_row, from_=0, to=59, wrap=True, width=3, format="%02.0f", textvariable=self.minute).pack(side="left")
+        controls = ttk.Frame(outer)
+        controls.pack(fill="x")
+        ttk.Button(controls, text="Cancel", command=self.destroy).pack(side="right")
+        ttk.Button(controls, text="Use date and time", style="Primary.TButton", command=self._apply).pack(side="right", padx=(0, 8))
+        self._draw_calendar()
+        self.grab_set()
+
+    def _move_month(self, delta):
+        index = self.year * 12 + self.month - 1 + delta
+        year, month = divmod(index, 12)
+        if 1 <= year <= 9999:
+            self.year, self.month = year, month + 1
+            self._draw_calendar()
+
+    def _select_day(self, day):
+        self.selected = self.selected.replace(year=self.year, month=self.month, day=day)
+        self._draw_calendar()
+
+    def _draw_calendar(self):
+        self.month_label.configure(text=f"{calendar.month_name[self.month]} {self.year}")
+        for widget in self.calendar_frame.winfo_children():
+            widget.destroy()
+        for column, label in enumerate(("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")):
+            ttk.Label(self.calendar_frame, text=label, anchor="center", width=4).grid(row=0, column=column, pady=(0, 4))
+        for row, week in enumerate(calendar.monthcalendar(self.year, self.month), start=1):
+            for column, day in enumerate(week):
+                if day:
+                    selected = (self.selected.year, self.selected.month, self.selected.day) == (self.year, self.month, day)
+                    ttk.Button(self.calendar_frame, text=str(day), width=3, style="Primary.TButton" if selected else "TButton", command=lambda d=day: self._select_day(d)).grid(row=row, column=column, padx=1, pady=1)
+
+    def _apply(self):
+        try:
+            hour, minute = int(self.hour.get()), int(self.minute.get())
+            if not 0 <= hour <= 23 or not 0 <= minute <= 59:
+                raise ValueError
+        except ValueError:
+            messagebox.showerror("Invalid time", "Enter an hour from 00 to 23 and minute from 00 to 59.", parent=self)
+            return
+        self.variable.set(self.selected.replace(hour=hour, minute=minute).strftime("%Y-%m-%d %H:%M"))
+        self.destroy()
 
 
 def version_tuple(value):
@@ -293,12 +369,12 @@ class BackupApp:
         self.filter_from_var = tk.StringVar()
         self.filter_to_var = tk.StringVar()
         ttk.Checkbutton(dest, text="Only back up files modified within this range", variable=self.filter_var, style="Card.TCheckbutton").pack(anchor="w", pady=(4, 2))
-        range_row = ttk.Frame(dest, style="Card.TFrame")
-        range_row.pack(fill="x", pady=(3, 0))
-        ttk.Label(range_row, text="From", style="Card.TLabel").pack(side="left")
-        ttk.Entry(range_row, textvariable=self.filter_from_var, width=18).pack(side="left", padx=(5, 12))
-        ttk.Label(range_row, text="To", style="Card.TLabel").pack(side="left")
-        ttk.Entry(range_row, textvariable=self.filter_to_var, width=18).pack(side="left", padx=5)
+        for label, variable in (("From", self.filter_from_var), ("To", self.filter_to_var)):
+            range_row = ttk.Frame(dest, style="Card.TFrame")
+            range_row.pack(fill="x", pady=(4, 0))
+            ttk.Label(range_row, text=label, width=5, style="Card.TLabel").pack(side="left")
+            ttk.Entry(range_row, textvariable=variable, width=18).pack(side="left", padx=(0, 8))
+            ttk.Button(range_row, text="Choose date & time", command=lambda v=variable: DateTimePicker(self.root, v)).pack(side="left")
         ttk.Label(dest, text="YYYY-MM-DD HH:MM, local time; includes the entire To minute.", style="Muted.TLabel").pack(anchor="w", pady=(5, 0))
 
         usb = panel(content, "USB backup", "Automatically include connected removable drives.", 0, 1)

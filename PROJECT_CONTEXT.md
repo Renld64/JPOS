@@ -18,3 +18,5 @@
 - Version 1.4.1 displays an uninstall notice that backups, settings, and logs are kept. A temporary install/uninstall test verified backup and settings markers and a non-installed user file survived.
 
 - Version 1.5.0 uses the public Renld64/JPOS-Updates releases for verified installer downloads and an automatic close, install, and reopen flow. The JPOS repository continues to hold source code; existing pre-1.5 versions require the transition release from their original update feed.
+
+- Version 1.6.0 adds calendar and 24-hour time controls for both modification-range endpoints while retaining typed input and the existing settings format. Widget selection and leap-day handling were tested.
