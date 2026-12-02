@@ -2,7 +2,7 @@
 
 ## Windows executable
 
-For an installed copy, run `JPOS_Data_Backup_Setup_1.7.0.exe` from the GitHub release. Setup installs for the current Windows user, adds a Start menu shortcut and an uninstall entry, and can optionally create a desktop shortcut. Uninstall removes the app and its shortcuts while keeping backup files, settings, and logs. Settings and logs remain in `%APPDATA%\JPOSDataBackup`.
+For an installed copy, run `JPOS_Data_Backup_Setup_1.7.1.exe` from the GitHub release. Setup installs for the current Windows user, adds a Start menu shortcut and an uninstall entry, and can optionally create a desktop shortcut. Uninstall removes the app and its shortcuts while keeping backup files, settings, and logs. Settings and logs remain in `%APPDATA%\JPOSDataBackup`.
 
 Double-click `dist\JPOS_Data_Backup.exe` to run the app. Python is not required on the target Windows PC. Copy `setup_network_share.bat` separately if you want to set up network sharing; it still needs administrator rights.
 
@@ -17,9 +17,10 @@ To rebuild the executable on Windows with Python installed, run:
 ```powershell
 py -m pip install pyinstaller
 py -m PyInstaller --noconfirm --clean JPOS_Data_Backup.spec
+py -m PyInstaller --noconfirm --clean --distpath dist/installed JPOS_Data_Backup_Installed.spec
 ```
 
-To build the installer afterwards, install Inno Setup 6 and run `ISCC.exe installer.iss`. Keep the version in `installer.iss` aligned with `APP_VERSION` in `app.py`.
+The installer uses the second, folder-based build so its runtime stays with the app instead of extracting to a temporary folder at startup. To build the installer afterwards, install Inno Setup 6 and run `ISCC.exe installer.iss`. Keep the version in `installer.iss` aligned with `APP_VERSION` in `app.py`.
 
 ## Exact backup scope
 

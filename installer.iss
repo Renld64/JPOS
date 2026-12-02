@@ -1,5 +1,5 @@
 #define AppName "JPOS Data Backup"
-#define AppVersion "1.7.0"
+#define AppVersion "1.7.1"
 #define AppExeName "JPOS_Data_Backup.exe"
 
 [Setup]
@@ -26,7 +26,7 @@ ConfirmUninstall=Remove JPOS Data Backup? Your backup files, settings, and logs 
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional shortcuts:"; Flags: unchecked
 
 [Files]
-Source: "dist\{#AppExeName}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "dist\installed\JPOS_Data_Backup\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "setup_network_share.bat"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]

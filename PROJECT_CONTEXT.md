@@ -22,3 +22,5 @@
 - Version 1.6.0 adds calendar and 24-hour time controls for both modification-range endpoints while retaining typed input and the existing settings format. Widget selection and leap-day handling were tested.
 
 - Version 1.7.0 adds a backup-folder icon for the app and setup and a developer credit for renalddevs/arnorld. The icon is bundled from assets; the footer and date controls were checked for visibility.
+
+- Version 1.7.1 packages the installed app as a folder with its Python runtime, avoiding PyInstaller one-file temporary extraction on startup. The standalone executable remains one-file. A folder-build startup test opened the app with an empty temp directory and created no _MEI folder. An initial reported Python DLL startup error was not independently reproduced.
