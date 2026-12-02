@@ -24,7 +24,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from tkinter import messagebox, simpledialog, ttk
 
-APP_VERSION = "1.12.0"
+APP_VERSION = "1.13.0"
 DEFAULT_UPDATE_URL = "https://api.github.com/repos/Renld64/JPOS-Updates/releases/latest"
 
 APP_DATA = Path(os.getenv("APPDATA", str(Path.home()))) / "JPOSDataBackup"
@@ -148,6 +148,22 @@ def hourly_schedule_due(config, now):
     slot = now.strftime("%Y-%m-%d %H")
     return (config.get("schedule_enabled") and config.get("schedule_frequency") == "Hourly"
             and now.minute == 0 and config.get("last_hourly_slot") != slot)
+
+
+def schedule_status(config, enabled, frequency, busy, updating, now):
+    """Describe the saved schedule without implying unsaved changes are active."""
+    if enabled != config.get("schedule_enabled") or frequency != config.get("schedule_frequency"):
+        return "Schedule changed: click Save settings."
+    if busy:
+        return "Backup running..."
+    if updating:
+        return "Schedule paused while updating."
+    if not enabled:
+        return "Automatic backup is off."
+    if frequency == "Hourly":
+        next_hour = (now.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1))
+        return f"Hourly active; next check {next_hour.strftime('%I:%M %p')}."
+    return "Daily schedule active. Keep this app open."
 
 
 def display_clock(value):
@@ -613,11 +629,12 @@ class BackupApp:
         right = ttk.Frame(content, style="Card.TFrame", padding=12)
         right.grid(row=1, column=1, sticky="nsew", pady=(0, 8))
         ttk.Label(right, text="Backup schedule", style="Heading.TLabel").pack(anchor="w")
-        ttk.Label(right, text="Keep this app open and Windows awake.", style="Muted.TLabel").pack(anchor="w", pady=(3, 10))
+        self.schedule_status = tk.StringVar(value="Automatic backup is off.")
+        ttk.Label(right, textvariable=self.schedule_status, style="Muted.TLabel", wraplength=275).pack(anchor="w", pady=(3, 10))
         self.schedule_var = tk.BooleanVar()
         self.frequency_var = tk.StringVar(value="Hourly")
         self.time_var = tk.StringVar()
-        ttk.Checkbutton(right, text="Enable automatic backup", variable=self.schedule_var, style="Card.TCheckbutton").pack(anchor="w")
+        ttk.Checkbutton(right, text="Enable automatic backup", variable=self.schedule_var, style="Card.TCheckbutton", command=self._refresh_schedule_status).pack(anchor="w")
         frequency_row = ttk.Frame(right, style="Card.TFrame")
         frequency_row.pack(fill="x", pady=(7, 0))
         ttk.Label(frequency_row, text="Frequency", style="Card.TLabel").pack(side="left")
@@ -659,6 +676,10 @@ class BackupApp:
 
     def _update_schedule_mode(self):
         self.schedule_time_entry.configure(state="normal" if self.frequency_var.get() == "Daily" else "disabled")
+        self._refresh_schedule_status()
+
+    def _refresh_schedule_status(self):
+        self.schedule_status.set(schedule_status(self.config, self.schedule_var.get(), self.frequency_var.get(), self.busy, self.updating, datetime.now()))
 
     def _refresh_sources(self):
         self.source_list.delete(0, tk.END)
@@ -836,6 +857,7 @@ class BackupApp:
             return False
         self.config = new
         save_config(self.config)
+        self._refresh_schedule_status()
         if show:
             messagebox.showinfo("Saved", "Settings saved.")
         return True
@@ -865,6 +887,7 @@ class BackupApp:
             self.config["last_hourly_slot"] = hourly_slot
             save_config(self.config)
         self.busy = True
+        self._refresh_schedule_status()
         self.backup_btn.configure(state="disabled")
         self.status.set("Backup running...")
         threading.Thread(target=self._backup_worker, args=(unique, parse_filter(self.config), sources, scheduled), daemon=True).start()
@@ -883,6 +906,7 @@ class BackupApp:
 
     def _finish_backup(self, results, scheduled=False):
         self.busy = False
+        self._refresh_schedule_status()
         self.backup_btn.configure(state="normal")
         summary = "Backup finished. " + " | ".join(results)
         self.status.set(summary)
@@ -902,6 +926,8 @@ class BackupApp:
                 elif self.config.get("schedule_frequency") == "Daily" and now.strftime("%H:%M") == parse_clock(self.config.get("schedule_time", "")).strftime("%H:%M") and self.config.get("last_run_date") != now.date().isoformat():
                     self._start_backup(scheduled=True)
         finally:
+            if hasattr(self, "schedule_status"):
+                self._refresh_schedule_status()
             self.root.after(15000, self._scheduler_tick)
 
     def _open_log(self):

@@ -90,6 +90,14 @@ class BackupValidationTests(unittest.TestCase):
         ui._start_backup.assert_called_once_with(hourly_slot='2026-12-02 20', scheduled=True)
         self.assertEqual(ui.root.after.call_count, 2)
 
+    def test_hourly_status_distinguishes_unsaved_running_and_waiting(self):
+        config = {"schedule_enabled": True, "schedule_frequency": "Hourly"}
+        now = datetime(2026, 12, 2, 20, 15)
+        self.assertIn("09:00 PM", app.schedule_status(config, True, "Hourly", False, False, now))
+        self.assertIn("running", app.schedule_status(config, True, "Hourly", True, False, now))
+        self.assertIn("Save settings", app.schedule_status(config, False, "Hourly", False, False, now))
+        self.assertIn("paused", app.schedule_status(config, True, "Hourly", False, True, now))
+
     def test_tutorial_shows_once_per_version(self):
         ui = app.BackupApp.__new__(app.BackupApp)
         ui.config = {"tutorial_seen_version": "1.11.1", "sources": ["kept"]}
