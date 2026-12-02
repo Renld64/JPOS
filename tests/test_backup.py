@@ -3,7 +3,7 @@ import os
 from datetime import datetime
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import patch, Mock
 from types import SimpleNamespace
 import tkinter as tk
 import app
@@ -60,6 +60,44 @@ class BackupValidationTests(unittest.TestCase):
             self.assertIsNotNone(app.parse_filter(manual))
             with self.assertRaises(ValueError):
                 app.source_date_range([str(root / 'missing')])
+
+    def test_hourly_schedule_runs_once_at_start_of_each_hour(self):
+        config = {'schedule_enabled': True, 'schedule_frequency': 'Hourly', 'last_hourly_slot': ''}
+        self.assertTrue(app.hourly_schedule_due(config, datetime(2026, 12, 2, 20, 0, 15)))
+        self.assertFalse(app.hourly_schedule_due(config, datetime(2026, 12, 2, 20, 1)))
+        config['last_hourly_slot'] = '2026-12-02 20'
+        self.assertFalse(app.hourly_schedule_due(config, datetime(2026, 12, 2, 20, 0, 45)))
+        self.assertTrue(app.hourly_schedule_due(config, datetime(2026, 12, 2, 21, 0)))
+        config['schedule_enabled'] = False
+        self.assertFalse(app.hourly_schedule_due(config, datetime(2026, 12, 2, 21, 0)))
+        config.update(schedule_enabled=True, schedule_frequency='Daily')
+        self.assertFalse(app.hourly_schedule_due(config, datetime(2026, 12, 2, 21, 0)))
+
+    def test_scheduler_starts_only_one_hourly_attempt(self):
+        class FixedDateTime(datetime):
+            @classmethod
+            def now(cls):
+                return cls(2026, 12, 2, 20, 0, 15)
+        ui = app.BackupApp.__new__(app.BackupApp)
+        ui.config = {'schedule_enabled': True, 'schedule_frequency': 'Hourly', 'last_hourly_slot': ''}
+        ui.busy = False
+        ui.updating = False
+        ui.root = Mock()
+        ui._start_backup = Mock()
+        with patch.object(app, 'datetime', FixedDateTime):
+            ui._scheduler_tick()
+            ui._scheduler_tick()
+        ui._start_backup.assert_called_once_with(hourly_slot='2026-12-02 20', scheduled=True)
+        self.assertEqual(ui.root.after.call_count, 2)
+
+    def test_existing_enabled_schedule_stays_daily(self):
+        with tempfile.TemporaryDirectory() as directory:
+            config_file = Path(directory) / 'config.json'
+            config_file.write_text('{"schedule_enabled": true, "schedule_time": "08:00 PM"}')
+            with patch.object(app, 'CONFIG_PATH', config_file):
+                config = app.load_config()
+            self.assertEqual(config['schedule_frequency'], 'Daily')
+            self.assertEqual(config['schedule_time'], '08:00 PM')
 
     def test_network_share_discovery_and_manual_fallback(self):
         listing = SimpleNamespace(returncode=0, stdout="Server Name   Remark\n\\\\SHOP-PC   Store\n")

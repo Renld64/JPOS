@@ -24,7 +24,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from tkinter import messagebox, simpledialog, ttk
 
-APP_VERSION = "1.10.0"
+APP_VERSION = "1.11.0"
 DEFAULT_UPDATE_URL = "https://api.github.com/repos/Renld64/JPOS-Updates/releases/latest"
 
 APP_DATA = Path(os.getenv("APPDATA", str(Path.home()))) / "JPOSDataBackup"
@@ -46,7 +46,9 @@ DEFAULTS = {
     "auto_usb": True,
     "usb_folder_name": "JPOS_Backup",
     "schedule_enabled": False,
+    "schedule_frequency": "Hourly",
     "schedule_time": "20:00",
+    "last_hourly_slot": "",
     "last_run_date": "",
     "filter_enabled": False,
     "filter_auto": True,
@@ -138,6 +140,13 @@ def parse_clock(value):
         except ValueError:
             pass
     raise ValueError("Invalid schedule time")
+
+
+def hourly_schedule_due(config, now):
+    """An hourly run is due during minute zero, once per local clock hour."""
+    slot = now.strftime("%Y-%m-%d %H")
+    return (config.get("schedule_enabled") and config.get("schedule_frequency") == "Hourly"
+            and now.minute == 0 and config.get("last_hourly_slot") != slot)
 
 
 def display_clock(value):
@@ -356,7 +365,10 @@ try {{
 def load_config():
     if CONFIG_PATH.exists():
         try:
-            return {**copy.deepcopy(DEFAULTS), **json.loads(CONFIG_PATH.read_text(encoding="utf-8"))}
+            saved = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+            if "schedule_frequency" not in saved and saved.get("schedule_enabled"):
+                saved["schedule_frequency"] = "Daily"
+            return {**copy.deepcopy(DEFAULTS), **saved}
         except Exception:
             logging.exception("Could not load settings")
     return copy.deepcopy(DEFAULTS)
@@ -484,7 +496,9 @@ class BackupApp:
         self.auto_usb_var.set(self.config["auto_usb"])
         self.usb_folder_var.set(self.config["usb_folder_name"])
         self.schedule_var.set(self.config["schedule_enabled"])
+        self.frequency_var.set(self.config["schedule_frequency"])
         self.time_var.set(display_clock(self.config["schedule_time"]))
+        self._update_schedule_mode()
         self.filter_var.set(self.config["filter_enabled"])
         self.auto_filter_var.set(self.config["filter_auto"])
         self.filter_from_var.set(display_datetime(self.config["filter_from"]))
@@ -590,15 +604,23 @@ class BackupApp:
 
         right = ttk.Frame(content, style="Card.TFrame", padding=16)
         right.grid(row=1, column=1, sticky="nsew", pady=(0, 12))
-        ttk.Label(right, text="Daily schedule", style="Heading.TLabel").pack(anchor="w")
+        ttk.Label(right, text="Backup schedule", style="Heading.TLabel").pack(anchor="w")
         ttk.Label(right, text="Keep this app open and Windows awake.", style="Muted.TLabel").pack(anchor="w", pady=(3, 10))
         self.schedule_var = tk.BooleanVar()
+        self.frequency_var = tk.StringVar(value="Hourly")
         self.time_var = tk.StringVar()
         ttk.Checkbutton(right, text="Enable automatic backup", variable=self.schedule_var, style="Card.TCheckbutton").pack(anchor="w")
+        frequency_row = ttk.Frame(right, style="Card.TFrame")
+        frequency_row.pack(fill="x", pady=(7, 0))
+        ttk.Label(frequency_row, text="Frequency", style="Card.TLabel").pack(side="left")
+        frequency = ttk.Combobox(frequency_row, textvariable=self.frequency_var, values=("Hourly", "Daily"), state="readonly", width=10)
+        frequency.pack(side="right")
+        frequency.bind("<<ComboboxSelected>>", lambda event: self._update_schedule_mode())
         time_row = ttk.Frame(right, style="Card.TFrame")
         time_row.pack(fill="x", pady=(9, 0))
-        ttk.Label(time_row, text="Time (12-hour)", style="Card.TLabel").pack(side="left")
-        ttk.Entry(time_row, textvariable=self.time_var, width=12).pack(side="right")
+        ttk.Label(time_row, text="Daily time (12-hour)", style="Card.TLabel").pack(side="left")
+        self.schedule_time_entry = ttk.Entry(time_row, textvariable=self.time_var, width=12)
+        self.schedule_time_entry.pack(side="right")
         ttk.Separator(right).pack(fill="x", pady=15)
         ttk.Label(right, text="Network access", style="Heading.TLabel").pack(anchor="w")
         self.network_status = tk.StringVar(value="Looking for shared backups...")
@@ -626,6 +648,9 @@ class BackupApp:
         ttk.Label(footer, textvariable=self.status, foreground=muted, wraplength=880).pack(anchor="w")
         self.credit = ttk.Label(footer, text="Developed by renalddevs/arnorld", foreground=muted, font=("Segoe UI", 9))
         self.credit.pack(anchor="e", pady=(5, 0))
+
+    def _update_schedule_mode(self):
+        self.schedule_time_entry.configure(state="normal" if self.frequency_var.get() == "Daily" else "disabled")
 
     def _refresh_sources(self):
         self.source_list.delete(0, tk.END)
@@ -760,6 +785,7 @@ class BackupApp:
             "auto_usb": self.auto_usb_var.get(),
             "usb_folder_name": self.usb_folder_var.get().strip() or "JPOS_Backup",
             "schedule_enabled": self.schedule_var.get(),
+            "schedule_frequency": self.frequency_var.get(),
             "schedule_time": self.time_var.get().strip(),
             "filter_enabled": self.filter_var.get(),
             "filter_auto": self.auto_filter_var.get(),
@@ -778,7 +804,10 @@ class BackupApp:
         except ValueError as exc:
             messagebox.showerror("Invalid date range", "Use YYYY-MM-DD hh:mm AM/PM and ensure From is not after To.")
             return False
-        if new["schedule_enabled"]:
+        if new["schedule_frequency"] not in ("Hourly", "Daily"):
+            messagebox.showerror("Invalid schedule", "Choose Hourly or Daily.")
+            return False
+        if new["schedule_enabled"] and new["schedule_frequency"] == "Daily":
             try:
                 datetime.strptime(new["schedule_time"], "%I:%M %p")
             except ValueError:
@@ -793,8 +822,10 @@ class BackupApp:
             messagebox.showinfo("Saved", "Settings saved.")
         return True
 
-    def _start_backup(self):
+    def _start_backup(self, hourly_slot=None, scheduled=False):
         if self.busy or self.updating or not self._save_settings(show=False):
+            return
+        if scheduled and (not self.config["schedule_enabled"] or self.config["schedule_frequency"] != ("Hourly" if hourly_slot else "Daily")):
             return
         targets = list(self.config["destinations"])
         if self.config["auto_usb"]:
@@ -812,12 +843,15 @@ class BackupApp:
             messagebox.showerror("Backup requirements not met", str(exc), parent=self.root)
             return
 
+        if hourly_slot:
+            self.config["last_hourly_slot"] = hourly_slot
+            save_config(self.config)
         self.busy = True
         self.backup_btn.configure(state="disabled")
         self.status.set("Backup running...")
-        threading.Thread(target=self._backup_worker, args=(unique, parse_filter(self.config), sources), daemon=True).start()
+        threading.Thread(target=self._backup_worker, args=(unique, parse_filter(self.config), sources, scheduled), daemon=True).start()
 
-    def _backup_worker(self, targets, modified_range, sources):
+    def _backup_worker(self, targets, modified_range, sources, scheduled=False):
         results = []
         for target in targets:
             try:
@@ -827,23 +861,28 @@ class BackupApp:
             except Exception as exc:
                 logging.exception("Destination failed: %s", target)
                 results.append(f"{target}: FAILED ({exc})")
-        self.root.after(0, lambda: self._finish_backup(results))
+        self.root.after(0, lambda: self._finish_backup(results, scheduled))
 
-    def _finish_backup(self, results):
+    def _finish_backup(self, results, scheduled=False):
         self.busy = False
         self.backup_btn.configure(state="normal")
         summary = "Backup finished. " + " | ".join(results)
         self.status.set(summary)
         self.config["last_run_date"] = datetime.now().date().isoformat()
         save_config(self.config)
-        messagebox.showinfo("Backup result", summary)
+        if not scheduled:
+            messagebox.showinfo("Backup result", summary)
 
     def _scheduler_tick(self):
         try:
-            if self.config.get("schedule_enabled") and not self.busy:
+            if self.config.get("schedule_enabled") and not self.busy and not self.updating:
                 now = datetime.now()
-                if now.strftime("%H:%M") == parse_clock(self.config.get("schedule_time", "")).strftime("%H:%M") and self.config.get("last_run_date") != now.date().isoformat():
-                    self._start_backup()
+                slot = now.strftime("%Y-%m-%d %H")
+                if hourly_schedule_due(self.config, now) and getattr(self, "_last_hourly_attempt", "") != slot:
+                    self._last_hourly_attempt = slot
+                    self._start_backup(hourly_slot=slot, scheduled=True)
+                elif self.config.get("schedule_frequency") == "Daily" and now.strftime("%H:%M") == parse_clock(self.config.get("schedule_time", "")).strftime("%H:%M") and self.config.get("last_run_date") != now.date().isoformat():
+                    self._start_backup(scheduled=True)
         finally:
             self.root.after(15000, self._scheduler_tick)
 

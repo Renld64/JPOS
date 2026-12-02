@@ -32,3 +32,5 @@
 - Version 1.9.0 searches for advertised JPOS_Backup shares on the local network using Windows browsing and WS-Discovery, and provides an editable UNC path when discovery fails. It opens the existing share; it does not configure sharing or grant write access. Discovery was simulated, not verified across two PCs.
 
 - Version 1.10.0 defaults the optional date filter to automatic source date range: the UI calculates earliest/latest source file timestamps asynchronously, and automatic mode copies all dates including new files after the scan. Disable automatic mode for the previous manual date filter. The reported test source has modification time 2026-12-01 01:58 PM; no real backup was run.
+
+- Version 1.11.0 adds Hourly or Daily schedule selection. Hourly runs at minute zero once per local clock hour while the app is open and Windows is awake; it does not replay missed hours. Existing enabled daily schedules migrate to Daily. Scheduled results go to status/log rather than creating hourly modal dialogs. Actual PC shutdown/resume behavior was not tested.
