@@ -10,11 +10,13 @@ Destinations:
 """
 
 import ctypes
+import base64
 import hashlib
 import json
 import logging
 import os
 import shutil
+import subprocess
 import tempfile
 import threading
 import tkinter as tk
@@ -24,8 +26,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from tkinter import messagebox, ttk
 
-APP_VERSION = "1.4.1"
-DEFAULT_UPDATE_URL = "https://api.github.com/repos/Renld64/JPOS/releases/latest"
+APP_VERSION = "1.5.0"
+DEFAULT_UPDATE_URL = "https://api.github.com/repos/Renld64/JPOS-Updates/releases/latest"
 
 APP_DATA = Path(os.getenv("APPDATA", str(Path.home()))) / "JPOSDataBackup"
 APP_DATA.mkdir(parents=True, exist_ok=True)
@@ -86,9 +88,9 @@ def check_update(url):
     info = json.loads(data.decode("utf-8"))
     if "tag_name" in info:
         version = info["tag_name"].removeprefix("v")
-        assets = [asset for asset in info.get("assets", []) if asset.get("name") == "JPOS_Data_Backup.exe"]
+        assets = [asset for asset in info.get("assets", []) if asset.get("name") == f"JPOS_Data_Backup_Setup_{version}.exe"]
         if len(assets) != 1:
-            raise ValueError("The release does not contain the JPOS_Data_Backup.exe download.")
+            raise ValueError("The release does not contain the matching JPOS setup installer.")
         download_url = assets[0]["browser_download_url"]
         digest = assets[0].get("digest")
     else:
@@ -127,6 +129,25 @@ def download_update(url, destination, expected_digest):
     finally:
         if temp.exists():
             temp.unlink()
+
+
+def launch_update_installer(path):
+    safe_path = str(path).replace("'", "''")
+    script = f"""
+Wait-Process -Id {os.getpid()} -ErrorAction SilentlyContinue
+Start-Sleep -Seconds 2
+try {{
+    $setup = Start-Process -FilePath '{safe_path}' -ArgumentList '/VERYSILENT','/NORESTART','/CLOSEAPPLICATIONS' -Wait -PassThru
+    if ($setup.ExitCode -ne 0) {{ throw "Setup failed (exit $($setup.ExitCode))." }}
+    $item = Get-ItemProperty -LiteralPath 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{{E68D0F8C-8D37-40E7-B2BA-7A63F2DA86F7}}_is1'
+    Start-Process -FilePath (Join-Path $item.InstallLocation 'JPOS_Data_Backup.exe')
+}} catch {{
+    Add-Type -AssemblyName PresentationFramework
+    [System.Windows.MessageBox]::Show("Update could not be completed: $($_.Exception.Message)`nRun the downloaded setup from: {safe_path}", 'JPOS Update') | Out-Null
+}}
+"""
+    encoded = base64.b64encode(script.encode("utf-16le")).decode("ascii")
+    subprocess.Popen(["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded], creationflags=subprocess.CREATE_NO_WINDOW)
 
 
 def load_config():
@@ -204,6 +225,7 @@ class BackupApp:
         self.root.minsize(880, 700)
         self.config = load_config()
         self.busy = False
+        self.updating = False
         self._build_ui()
         self._refresh_destinations()
         self.auto_usb_var.set(self.config["auto_usb"])
@@ -365,7 +387,7 @@ class BackupApp:
         return True
 
     def _start_backup(self):
-        if self.busy or not self._save_settings(show=False):
+        if self.busy or self.updating or not self._save_settings(show=False):
             return
         targets = list(self.config["destinations"])
         if self.config["auto_usb"]:
@@ -422,6 +444,11 @@ class BackupApp:
         os.startfile(str(LOG_PATH))
 
     def _check_updates(self):
+        if self.busy:
+            messagebox.showinfo("Backup running", "Wait until the backup finishes before updating.", parent=self.root)
+            return
+        self.updating = True
+        self.backup_btn.configure(state="disabled")
         self.update_btn.configure(state="disabled")
         self.status.set("Checking for updates...")
         threading.Thread(target=self._update_worker, args=(DEFAULT_UPDATE_URL,), daemon=True).start()
@@ -439,15 +466,21 @@ class BackupApp:
         self.update_btn.configure(state="normal")
         self.status.set("Update check finished.")
         if error:
+            self.updating = False
+            self.backup_btn.configure(state="normal")
             messagebox.showerror("Update check failed", error, parent=self.root)
         elif result[2]:
-            if messagebox.askyesno("Update available", f"Version {result[0]} is available (installed: {APP_VERSION}). Download it now?", parent=self.root):
-                destination = tk.filedialog.asksaveasfilename(parent=self.root, title="Save update", initialfile=f"JPOS_Data_Backup_{result[0]}.exe", defaultextension=".exe", filetypes=[("Windows application", "*.exe")])
-                if destination:
-                    self.update_btn.configure(state="disabled")
-                    self.status.set("Downloading update...")
-                    threading.Thread(target=self._download_worker, args=(result[1], destination, result[3]), daemon=True).start()
+            if messagebox.askyesno("Update available", f"Version {result[0]} is available (current: {APP_VERSION}). Download and install it now? The app will close and reopen.", parent=self.root):
+                destination = str(APP_DATA / f"update-{result[0]}.exe")
+                self.update_btn.configure(state="disabled")
+                self.status.set("Downloading update...")
+                threading.Thread(target=self._download_worker, args=(result[1], destination, result[3]), daemon=True).start()
+            else:
+                self.updating = False
+                self.backup_btn.configure(state="normal")
         else:
+            self.updating = False
+            self.backup_btn.configure(state="normal")
             messagebox.showinfo("No update available", f"You have version {APP_VERSION}. Latest version: {result[0]}.", parent=self.root)
 
     def _download_worker(self, url, destination, digest):
@@ -462,13 +495,24 @@ class BackupApp:
     def _finish_download(self, destination, error):
         self.update_btn.configure(state="normal")
         if error:
+            self.updating = False
+            self.backup_btn.configure(state="normal")
             self.status.set("Update download failed.")
             messagebox.showerror("Update download failed", error, parent=self.root)
         else:
-            self.status.set("Update downloaded and verified.")
-            messagebox.showinfo("Update downloaded", f"Saved to:\n{destination}\n\nClose this app, then run the downloaded file or replace the old executable with it.", parent=self.root)
+            try:
+                launch_update_installer(destination)
+            except OSError as exc:
+                self.updating = False
+                self.backup_btn.configure(state="normal")
+                messagebox.showerror("Update failed", str(exc), parent=self.root)
+                return
+            self.root.destroy()
 
     def _close(self):
+        if self.updating:
+            messagebox.showinfo("Update in progress", "Wait for the update check or download to finish.", parent=self.root)
+            return
         if self.busy and not messagebox.askyesno("Backup running", "A backup is running. Close anyway?"):
             return
         self.root.destroy()

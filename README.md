@@ -2,15 +2,15 @@
 
 ## Windows executable
 
-For an installed copy, run `JPOS_Data_Backup_Setup_1.4.1.exe` from the GitHub release. Setup installs for the current Windows user, adds a Start menu shortcut and an uninstall entry, and can optionally create a desktop shortcut. Uninstall removes the app and its shortcuts while keeping backup files, settings, and logs. Settings and logs remain in `%APPDATA%\JPOSDataBackup`.
+For an installed copy, run `JPOS_Data_Backup_Setup_1.5.0.exe` from the GitHub release. Setup installs for the current Windows user, adds a Start menu shortcut and an uninstall entry, and can optionally create a desktop shortcut. Uninstall removes the app and its shortcuts while keeping backup files, settings, and logs. Settings and logs remain in `%APPDATA%\JPOSDataBackup`.
 
 Double-click `dist\JPOS_Data_Backup.exe` to run the app. Python is not required on the target Windows PC. Copy `setup_network_share.bat` separately if you want to set up network sharing; it still needs administrator rights.
 
 ### Manual update checks
 
-Click **Check for updates** to check the latest release automatically. If a newer version is available, the app downloads it to a location you select and verifies its SHA-256 digest. No browser or update address is needed. Close the app, then run the downloaded file or replace the old executable manually.
+Click **Check for updates** and approve the update. The app downloads and verifies the setup installer, closes, installs the update, and reopens. Backup settings and files are retained. Updating is disabled while a backup runs.
 
-When publishing a new executable, increase `APP_VERSION` in `app.py`, rebuild, and publish a GitHub release with a matching numeric tag and the `JPOS_Data_Backup.exe` asset.
+Releases for in-app updates are published at `Renld64/JPOS-Updates`. Increase `APP_VERSION` in `app.py` and `AppVersion` in `installer.iss`, rebuild both files, and attach `JPOS_Data_Backup_Setup_<version>.exe` to a GitHub release with a matching numeric tag. Publish the standalone executable as `JPOS_Data_Backup.exe` on the source repository as well so older versions can find the transition release.
 
 To rebuild the executable on Windows with Python installed, run:
 

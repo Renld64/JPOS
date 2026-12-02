@@ -16,3 +16,5 @@
 - Version 1.4.0 adds an optional file modification time filter for manual and scheduled backups. From and To use local YYYY-MM-DD HH:MM; the To minute is inclusive. Test files verified range boundaries, unchanged files, and disabled filtering.
 
 - Version 1.4.1 displays an uninstall notice that backups, settings, and logs are kept. A temporary install/uninstall test verified backup and settings markers and a non-installed user file survived.
+
+- Version 1.5.0 uses the public Renld64/JPOS-Updates releases for verified installer downloads and an automatic close, install, and reopen flow. The JPOS repository continues to hold source code; existing pre-1.5 versions require the transition release from their original update feed.
