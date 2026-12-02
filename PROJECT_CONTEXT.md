@@ -30,3 +30,5 @@
 - Version 1.8.1 assigns the enhanced transparent `assets/windows_app_logo.png` as the Windows application icon; the in-app header image and installer icon remain unchanged. The packaged app opened and the header asset matched the previous release.
 
 - Version 1.9.0 searches for advertised JPOS_Backup shares on the local network using Windows browsing and WS-Discovery, and provides an editable UNC path when discovery fails. It opens the existing share; it does not configure sharing or grant write access. Discovery was simulated, not verified across two PCs.
+
+- Version 1.10.0 defaults the optional date filter to automatic source date range: the UI calculates earliest/latest source file timestamps asynchronously, and automatic mode copies all dates including new files after the scan. Disable automatic mode for the previous manual date filter. The reported test source has modification time 2026-12-01 01:58 PM; no real backup was run.

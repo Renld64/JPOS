@@ -24,7 +24,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from tkinter import messagebox, simpledialog, ttk
 
-APP_VERSION = "1.9.0"
+APP_VERSION = "1.10.0"
 DEFAULT_UPDATE_URL = "https://api.github.com/repos/Renld64/JPOS-Updates/releases/latest"
 
 APP_DATA = Path(os.getenv("APPDATA", str(Path.home()))) / "JPOSDataBackup"
@@ -49,6 +49,7 @@ DEFAULTS = {
     "schedule_time": "20:00",
     "last_run_date": "",
     "filter_enabled": False,
+    "filter_auto": True,
     "filter_from": "",
     "filter_to": "",
     "network_access_path": "",
@@ -147,7 +148,7 @@ def display_clock(value):
 
 
 def parse_filter(config):
-    if not config.get("filter_enabled"):
+    if not config.get("filter_enabled") or config.get("filter_auto", False):
         return None
     try:
         start = parse_datetime(config["filter_from"])
@@ -157,6 +158,40 @@ def parse_filter(config):
     if end < start:
         raise ValueError("The To date and time must be after or equal to From.")
     return start.timestamp(), (end + timedelta(minutes=1)).timestamp()
+
+
+def source_date_range(sources):
+    """Return the earliest and latest modification times of regular source files."""
+    earliest = latest = None
+
+    def include(path):
+        nonlocal earliest, latest
+        if path.is_symlink():
+            return
+        stamp = path.stat().st_mtime
+        earliest = stamp if earliest is None else min(earliest, stamp)
+        latest = stamp if latest is None else max(latest, stamp)
+
+    def walk_error(exc):
+        raise exc
+
+    for raw in sources:
+        source = Path(raw)
+        if source.is_symlink() or source.is_junction():
+            raise ValueError(f"Linked source is not supported: {source}")
+        if source.is_file():
+            include(source)
+        elif source.is_dir():
+            for root, dirs, files in os.walk(source, onerror=walk_error, followlinks=False):
+                base = Path(root)
+                dirs[:] = [d for d in dirs if d not in ("System Volume Information", "$RECYCLE.BIN") and not (base / d).is_symlink() and not (base / d).is_junction()]
+                for name in files:
+                    include(base / name)
+        else:
+            raise ValueError(f"Source not found: {source}")
+    if earliest is None:
+        return None
+    return tuple(datetime.fromtimestamp(value).strftime("%Y-%m-%d %I:%M %p") for value in (earliest, latest))
 
 
 class DateTimePicker(tk.Toplevel):
@@ -451,9 +486,12 @@ class BackupApp:
         self.schedule_var.set(self.config["schedule_enabled"])
         self.time_var.set(display_clock(self.config["schedule_time"]))
         self.filter_var.set(self.config["filter_enabled"])
+        self.auto_filter_var.set(self.config["filter_auto"])
         self.filter_from_var.set(display_datetime(self.config["filter_from"]))
         self.filter_to_var.set(display_datetime(self.config["filter_to"]))
         self.network_var.set(self.config.get("network_access_path", ""))
+        self.auto_date_generation = 0
+        self._update_date_mode()
         self.root.after(15000, self._scheduler_tick)
         self.root.after(500, self._find_network_backups)
         self.root.protocol("WM_DELETE_WINDOW", self._close)
@@ -524,15 +562,21 @@ class BackupApp:
         ttk.Separator(dest).pack(fill="x", pady=10)
         ttk.Label(dest, text="File modification date", style="Heading.TLabel").pack(anchor="w")
         self.filter_var = tk.BooleanVar()
+        self.auto_filter_var = tk.BooleanVar()
         self.filter_from_var = tk.StringVar()
         self.filter_to_var = tk.StringVar()
-        ttk.Checkbutton(dest, text="Only back up files modified within this range", variable=self.filter_var, style="Card.TCheckbutton").pack(anchor="w", pady=(4, 2))
+        ttk.Checkbutton(dest, text="Only back up files modified within this range", variable=self.filter_var, style="Card.TCheckbutton", command=self._update_date_mode).pack(anchor="w", pady=(4, 2))
+        ttk.Checkbutton(dest, text="Automatically include all source dates", variable=self.auto_filter_var, style="Card.TCheckbutton", command=self._update_date_mode).pack(anchor="w")
+        self.date_widgets = []
         for label, variable in (("From", self.filter_from_var), ("To", self.filter_to_var)):
             range_row = ttk.Frame(dest, style="Card.TFrame")
             range_row.pack(fill="x", pady=(4, 0))
             ttk.Label(range_row, text=label, width=5, style="Card.TLabel").pack(side="left")
-            ttk.Entry(range_row, textvariable=variable, width=22).pack(side="left", padx=(0, 8))
-            ttk.Button(range_row, text="Choose date & time", command=lambda v=variable: DateTimePicker(self.root, v)).pack(side="left")
+            entry = ttk.Entry(range_row, textvariable=variable, width=22)
+            entry.pack(side="left", padx=(0, 8))
+            button = ttk.Button(range_row, text="Choose date & time", command=lambda v=variable: DateTimePicker(self.root, v))
+            button.pack(side="left")
+            self.date_widgets.append((entry, button))
         ttk.Label(dest, text="YYYY-MM-DD hh:mm AM/PM; includes the entire To minute.", style="Muted.TLabel").pack(anchor="w", pady=(5, 0))
 
         usb = panel(content, "USB backup", "Automatically include connected removable drives.", 0, 1)
@@ -587,6 +631,44 @@ class BackupApp:
         self.source_list.delete(0, tk.END)
         for item in self.config["sources"]:
             self.source_list.insert(tk.END, item)
+        if hasattr(self, "auto_date_generation"):
+            self._update_date_mode()
+
+    def _update_date_mode(self):
+        automatic = self.filter_var.get() and self.auto_filter_var.get()
+        for entry, button in self.date_widgets:
+            entry.configure(state="readonly" if automatic else "normal")
+            button.configure(state="disabled" if automatic else "normal")
+        self.auto_date_generation += 1
+        if not automatic:
+            return
+        generation = self.auto_date_generation
+        sources = tuple(self.config["sources"])
+        self.status.set("Finding dates of selected files...")
+        threading.Thread(target=self._scan_source_dates, args=(generation, sources), daemon=True).start()
+
+    def _scan_source_dates(self, generation, sources):
+        try:
+            result = source_date_range(sources)
+            error = None
+        except (OSError, ValueError, OverflowError) as exc:
+            result, error = None, str(exc)
+        try:
+            self.root.after(0, lambda: self._finish_source_dates(generation, result, error))
+        except (RuntimeError, tk.TclError):
+            pass
+
+    def _finish_source_dates(self, generation, result, error):
+        if generation != self.auto_date_generation or not (self.filter_var.get() and self.auto_filter_var.get()):
+            return
+        self.filter_from_var.set(result[0] if result else "")
+        self.filter_to_var.set(result[1] if result else "")
+        if error:
+            self.status.set("Could not calculate dates. Check the selected sources.")
+        elif result:
+            self.status.set("Automatically including all source dates.")
+        else:
+            self.status.set("No source files found; all dates will be included.")
 
     def _add_source_files(self):
         for path in tk.filedialog.askopenfilenames(title="Choose files to back up"):
@@ -680,6 +762,7 @@ class BackupApp:
             "schedule_enabled": self.schedule_var.get(),
             "schedule_time": self.time_var.get().strip(),
             "filter_enabled": self.filter_var.get(),
+            "filter_auto": self.auto_filter_var.get(),
             "filter_from": self.filter_from_var.get().strip(),
             "filter_to": self.filter_to_var.get().strip(),
             "network_access_path": self.network_var.get().strip(),
@@ -688,7 +771,7 @@ class BackupApp:
     def _save_settings(self, show=True):
         new = self._collect()
         try:
-            if new["filter_enabled"]:
+            if new["filter_enabled"] and not new["filter_auto"]:
                 datetime.strptime(new["filter_from"], "%Y-%m-%d %I:%M %p")
                 datetime.strptime(new["filter_to"], "%Y-%m-%d %I:%M %p")
             parse_filter(new)
