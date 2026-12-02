@@ -26,3 +26,5 @@
 - Version 1.7.1 packages the installed app as a folder with its Python runtime, avoiding PyInstaller one-file temporary extraction on startup. The standalone executable remains one-file. A folder-build startup test opened the app with an empty temp directory and created no _MEI folder. An initial reported Python DLL startup error was not independently reproduced.
 
 - Version 1.8.0 adds configurable source files and folders and manually entered destinations, preflight validation, a tutorial, 12-hour date/time entry, a mint theme, and a transparent logo reconstructed from the provided low-resolution reference. Existing configurations keep the previous D: defaults unless changed.
+
+- Version 1.8.1 assigns the enhanced transparent `assets/windows_app_logo.png` as the Windows application icon; the in-app header image and installer icon remain unchanged. The packaged app opened and the header asset matched the previous release.

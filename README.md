@@ -4,7 +4,7 @@ A Windows backup app for selected files and folders. Existing users keep their s
 
 ## Getting started
 
-1. Install `JPOS_Data_Backup_Setup_1.8.0.exe` and open JPOS Data Backup. The **Tutorial** button gives an in-app guide.
+1. Install `JPOS_Data_Backup_Setup_1.8.1.exe` and open JPOS Data Backup. The **Tutorial** button gives an in-app guide.
 2. Add source files or folders with **+ File**, **+ Folder**, or **Enter path**. Remove sources you do not need.
 3. Add a destination folder with **Add destination** or **Enter path**. The parent folder must exist. Optional USB backup uses a folder on detected removable drives.
 4. Optionally enable the modification date filter and choose From and To. Use local 12-hour times with AM or PM; the entire To minute is included. The filter applies to manual and scheduled backups and creates a partial backup.
@@ -28,4 +28,4 @@ py -m PyInstaller --noconfirm --clean --distpath dist/installed JPOS_Data_Backup
 
 Install Inno Setup 6 and run `ISCC.exe installer.iss`. The installed build stores its runtime alongside the application rather than extracting it to a temporary folder at startup. Keep `APP_VERSION` and the installer version aligned. Release the versioned installer to the JPOS-Updates repository and the installer and standalone executable to the JPOS repository.
 
-The logo in `assets/jpos_logo.png` is a transparent reconstruction from the provided low-resolution reference.
+The Windows application icon uses the transparent reconstruction in `assets/windows_app_logo.png`. The image inside the app is unchanged.

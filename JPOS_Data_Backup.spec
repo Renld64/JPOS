@@ -5,7 +5,7 @@ a = Analysis(
     ['app.py'],
     pathex=[],
     binaries=[],
-    datas=[('assets/jpos_icon.png', 'assets')],
+    datas=[('assets/jpos_icon.png', 'assets'), ('assets/windows_app.ico', 'assets')],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},
@@ -35,5 +35,5 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon='assets/jpos_icon.ico',
+    icon='assets/windows_app.ico',
 )

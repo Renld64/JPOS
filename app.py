@@ -19,7 +19,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from tkinter import messagebox, simpledialog, ttk
 
-APP_VERSION = "1.8.0"
+APP_VERSION = "1.8.1"
 DEFAULT_UPDATE_URL = "https://api.github.com/repos/Renld64/JPOS-Updates/releases/latest"
 
 APP_DATA = Path(os.getenv("APPDATA", str(Path.home()))) / "JPOSDataBackup"
@@ -376,7 +376,7 @@ class BackupApp:
         self.root.geometry("980x760")
         self.root.minsize(880, 760)
         self.app_icon = tk.PhotoImage(file=str(Path(__file__).resolve().parent / "assets" / "jpos_icon.png"))
-        self.root.iconphoto(True, self.app_icon)
+        self.root.iconbitmap(str(Path(__file__).resolve().parent / "assets" / "windows_app.ico"))
         self.config = load_config()
         self.busy = False
         self.updating = False
