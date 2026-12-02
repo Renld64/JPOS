@@ -24,7 +24,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from tkinter import messagebox, simpledialog, ttk
 
-APP_VERSION = "1.15.0"
+APP_VERSION = "1.16.0"
 DEFAULT_UPDATE_URL = "https://api.github.com/repos/Renld64/JPOS-Updates/releases/latest"
 
 APP_DATA = Path(os.getenv("APPDATA", str(Path.home()))) / "JPOSDataBackup"
@@ -827,7 +827,65 @@ class BackupApp:
             self._refresh_destinations()
 
     def _show_tutorial(self):
-        messagebox.showinfo("Backup tutorial", "1. Add source files or folders.\n2. Add a destination folder or connect a USB drive.\n3. Optionally choose a modification date and time range.\n4. Click Save settings, then Back up now. Use Set hours to limit automatic backups; manual backup runs immediately.\n\nNetwork access looks for shared JPOS_Backup folders; if none is found, enter the network path manually. Use 12-hour times with AM or PM. Keep the app open for scheduled backups.", parent=self.root)
+        existing = getattr(self, "tutorial_window", None)
+        if existing is not None and existing.winfo_exists():
+            existing.lift()
+            existing.focus_force()
+            return
+        guide = self.tutorial_window = tk.Toplevel(self.root)
+        guide.title("What's new and backup guide")
+        guide.transient(self.root)
+        guide.resizable(False, False)
+        frame = ttk.Frame(guide, padding=20)
+        frame.pack(fill="both", expand=True)
+        heading = tk.StringVar()
+        description = tk.StringVar()
+        counter = tk.StringVar()
+        ttk.Label(frame, textvariable=heading, font=("Segoe UI", 15, "bold"), wraplength=440).pack(anchor="w")
+        ttk.Label(frame, textvariable=counter, foreground="#567d70").pack(anchor="w", pady=(4, 8))
+        ttk.Label(frame, textvariable=description, wraplength=440, justify="left").pack(anchor="w", fill="x", pady=(0, 12))
+        progress = ttk.Progressbar(frame, mode="indeterminate", length=440)
+        progress.pack(fill="x", pady=(0, 12))
+        progress.start(70)
+        controls = ttk.Frame(frame)
+        controls.pack(fill="x")
+        steps = [
+            (f"What's new in {APP_VERSION}", "See the live local clock and set allowed hours for automatic backups. The schedule panel has a Back up now button and an animated activity bar. The automatic file-date range now ends at the current time."),
+            ("1. Choose your sources", "Use + File, + Folder, or Enter path under Backup sources to choose what to copy."),
+            ("2. Choose a destination", "Add a destination folder or enable USB backup. You can enter a path manually."),
+            ("3. Choose file dates", "The file modification date controls filter which files are copied. Leave the filter off to include all dates, or choose automatic or manual dates."),
+            ("4. Set an automatic schedule", "Enable automatic backup, select Hourly or Daily, and click Save settings. Select Set hours to restrict automatic runs to a local-time window."),
+            ("5. Start or check a backup", "Back up now runs immediately. The animated bar moves while a backup runs; read the result at the bottom or open the log. Keep the app open and the PC awake for scheduled runs."),
+            ("6. Network and updates", "Find shared backups or enter a network path manually. Use Check for updates to install the latest release inside JPOS."),
+        ]
+        self.tutorial_step = 0
+        previous = ttk.Button(controls, text="Back")
+        previous.pack(side="left")
+        following = ttk.Button(controls, text="Next")
+        following.pack(side="right")
+
+        def render():
+            title, body = steps[self.tutorial_step]
+            heading.set(title)
+            description.set(body)
+            counter.set(f"Step {self.tutorial_step + 1} of {len(steps)}")
+            previous.configure(state="normal" if self.tutorial_step else "disabled")
+            following.configure(text="Finish" if self.tutorial_step == len(steps) - 1 else "Next")
+
+        def back():
+            self.tutorial_step -= 1
+            render()
+
+        def next_step():
+            if self.tutorial_step == len(steps) - 1:
+                guide.destroy()
+            else:
+                self.tutorial_step += 1
+                render()
+
+        previous.configure(command=back)
+        following.configure(command=next_step)
+        render()
 
     def _show_version_tutorial(self):
         if self.config.get("tutorial_seen_version") == APP_VERSION:
