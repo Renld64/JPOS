@@ -1,4 +1,4 @@
-﻿#define AppName "JPOS Data Backup"
+#define AppName "JPOS Data Backup"
 #define AppVersion "1.4.0"
 #define AppExeName "JPOS_Data_Backup.exe"
 
@@ -31,4 +31,3 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Tasks: deskto
 
 [Run]
 Filename: "{app}\{#AppExeName}"; Description: "Launch {#AppName}"; Flags: nowait postinstall skipifsilent
-
