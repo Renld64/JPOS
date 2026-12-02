@@ -90,6 +90,18 @@ class BackupValidationTests(unittest.TestCase):
         ui._start_backup.assert_called_once_with(hourly_slot='2026-12-02 20', scheduled=True)
         self.assertEqual(ui.root.after.call_count, 2)
 
+    def test_tutorial_shows_once_per_version(self):
+        ui = app.BackupApp.__new__(app.BackupApp)
+        ui.config = {"tutorial_seen_version": "1.11.1", "sources": ["kept"]}
+        ui._show_tutorial = Mock()
+        with patch.object(app, "save_config") as save:
+            ui._show_version_tutorial()
+            ui._show_version_tutorial()
+        ui._show_tutorial.assert_called_once_with()
+        save.assert_called_once_with(ui.config)
+        self.assertEqual(ui.config["tutorial_seen_version"], app.APP_VERSION)
+        self.assertEqual(ui.config["sources"], ["kept"])
+
     def test_existing_enabled_schedule_stays_daily(self):
         with tempfile.TemporaryDirectory() as directory:
             config_file = Path(directory) / 'config.json'

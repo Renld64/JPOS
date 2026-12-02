@@ -36,3 +36,5 @@
 - Version 1.11.0 adds Hourly or Daily schedule selection. Hourly runs at minute zero once per local clock hour while the app is open and Windows is awake; it does not replay missed hours. Existing enabled daily schedules migrate to Daily. Scheduled results go to status/log rather than creating hourly modal dialogs. Actual PC shutdown/resume behavior was not tested.
 
 - Version 1.11.1 fixes clipped date help and network controls at default/minimum window size by reducing layout padding. UI geometry and screenshots were checked at 980x760 and 880x760 on the current display; elevated display scaling was not verified. It also includes the 1.11.0 hourly schedule.
+
+- Version 1.12.0 opens the backup tutorial once on the first launch of each installed version, preserving existing settings, and replaces checked checkbox X marks with green check indicators. Nine unit tests passed and the Tk interface was instantiated on Windows. Installer build and update publication are handled separately.

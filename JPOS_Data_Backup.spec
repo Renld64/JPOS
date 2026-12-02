@@ -5,7 +5,7 @@ a = Analysis(
     ['app.py'],
     pathex=[],
     binaries=[],
-    datas=[('assets/jpos_icon.png', 'assets'), ('assets/windows_app.ico', 'assets')],
+    datas=[('assets/jpos_icon.png', 'assets'), ('assets/check_on.png', 'assets'), ('assets/check_off.png', 'assets'), ('assets/windows_app.ico', 'assets')],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},

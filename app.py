@@ -24,7 +24,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from tkinter import messagebox, simpledialog, ttk
 
-APP_VERSION = "1.11.1"
+APP_VERSION = "1.12.0"
 DEFAULT_UPDATE_URL = "https://api.github.com/repos/Renld64/JPOS-Updates/releases/latest"
 
 APP_DATA = Path(os.getenv("APPDATA", str(Path.home()))) / "JPOSDataBackup"
@@ -55,6 +55,7 @@ DEFAULTS = {
     "filter_from": "",
     "filter_to": "",
     "network_access_path": "",
+    "tutorial_seen_version": "",
 }
 
 
@@ -506,6 +507,7 @@ class BackupApp:
         self.network_var.set(self.config.get("network_access_path", ""))
         self.auto_date_generation = 0
         self._update_date_mode()
+        self.root.after(1000, self._show_version_tutorial)
         self.root.after(15000, self._scheduler_tick)
         self.root.after(500, self._find_network_backups)
         self.root.protocol("WM_DELETE_WINDOW", self._close)
@@ -525,6 +527,11 @@ class BackupApp:
         style.map("TButton", background=[("active", "#dbe6f5"), ("disabled", "#edf1f6")])
         style.configure("Primary.TButton", background=accent, foreground="white", padding=(18, 10))
         style.map("Primary.TButton", background=[("active", "#117461"), ("disabled", "#94a3b8")], foreground=[("disabled", "white")])
+        assets = Path(__file__).resolve().parent / "assets"
+        self.check_off = tk.PhotoImage(file=str(assets / "check_off.png"))
+        self.check_on = tk.PhotoImage(file=str(assets / "check_on.png"))
+        style.element_create("GreenCheck.indicator", "image", self.check_off, ("selected", self.check_on), sticky="w")
+        style.layout("Card.TCheckbutton", [("Checkbutton.padding", {"sticky": "nswe", "children": [("GreenCheck.indicator", {"side": "left", "sticky": ""}), ("Checkbutton.focus", {"side": "left", "sticky": "w", "children": [("Checkbutton.label", {"sticky": "nswe"})]})]})])
         style.configure("Card.TCheckbutton", background=card, foreground=ink, font=("Segoe UI", 10))
         style.map("Card.TCheckbutton", background=[("active", card)])
         style.configure("TEntry", padding=5, fieldbackground="#f6f8fc", bordercolor="#d7e0ed")
@@ -727,6 +734,16 @@ class BackupApp:
 
     def _show_tutorial(self):
         messagebox.showinfo("Backup tutorial", "1. Add source files or folders.\n2. Add a destination folder or connect a USB drive.\n3. Optionally choose a modification date and time range.\n4. Click Save settings, then Back up now.\n\nNetwork access looks for shared JPOS_Backup folders; if none is found, enter the network path manually. Use 12-hour times with AM or PM. Keep the app open for scheduled backups.", parent=self.root)
+
+    def _show_version_tutorial(self):
+        if self.config.get("tutorial_seen_version") == APP_VERSION:
+            return
+        self._show_tutorial()
+        self.config["tutorial_seen_version"] = APP_VERSION
+        try:
+            save_config(self.config)
+        except OSError:
+            logging.exception("Could not save tutorial version")
 
     def _find_network_backups(self):
         if getattr(self, "network_searching", False):
