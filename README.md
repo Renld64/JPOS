@@ -6,13 +6,9 @@ Double-click `dist\JPOS_Data_Backup.exe` to run the app. Python is not required 
 
 ### Manual update checks
 
-Click **Check for updates** to check the latest release from `Renld64/JPOS` on GitHub. The HTTPS address can also be changed and is saved for next time. A custom address may point to a publicly accessible UTF-8 JSON manifest, for example:
+Click **Check for updates** to check the latest release automatically. If a newer version is available, the app downloads it to a location you select and verifies its SHA-256 digest. No browser or update address is needed. Close the app, then run the downloaded file or replace the old executable manually.
 
-```json
-{"version": "1.3.1", "download_url": "https://example.com/JPOS_Data_Backup.exe", "digest": "sha256:<64 lowercase hexadecimal characters>"}
-```
-
-Versions contain one to four numeric components. When publishing a new executable, increase `APP_VERSION` in `app.py`, rebuild, and publish a GitHub release with a matching tag such as `v1.1.0` and attach the executable. For a custom feed, update its manifest instead. If a newer version is available, the app downloads it to a location you select and verifies its SHA-256 digest. Close the app, then run the downloaded file or replace the old executable manually. Custom manifests must include the executable SHA-256 digest as shown above.
+When publishing a new executable, increase `APP_VERSION` in `app.py`, rebuild, and publish a GitHub release with a matching numeric tag and the `JPOS_Data_Backup.exe` asset.
 
 To rebuild the executable on Windows with Python installed, run:
 

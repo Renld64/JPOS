@@ -22,9 +22,9 @@ import urllib.request
 import urllib.parse
 from datetime import datetime
 from pathlib import Path
-from tkinter import messagebox, simpledialog, ttk
+from tkinter import messagebox, ttk
 
-APP_VERSION = "1.3.0"
+APP_VERSION = "1.3.1"
 DEFAULT_UPDATE_URL = "https://api.github.com/repos/Renld64/JPOS/releases/latest"
 
 APP_DATA = Path(os.getenv("APPDATA", str(Path.home()))) / "JPOSDataBackup"
@@ -47,7 +47,6 @@ DEFAULTS = {
     "schedule_enabled": False,
     "schedule_time": "20:00",
     "last_run_date": "",
-    "update_url": DEFAULT_UPDATE_URL,
 }
 
 
@@ -379,18 +378,9 @@ class BackupApp:
         os.startfile(str(LOG_PATH))
 
     def _check_updates(self):
-        url = simpledialog.askstring("Check for updates", "HTTPS address of the JPOS update information:", initialvalue=self.config.get("update_url", ""), parent=self.root)
-        if not url:
-            return
-        url = url.strip()
-        if urllib.parse.urlsplit(url).scheme.lower() != "https":
-            messagebox.showerror("Update address", "Enter an HTTPS address.", parent=self.root)
-            return
-        self.config["update_url"] = url
-        save_config(self.config)
         self.update_btn.configure(state="disabled")
         self.status.set("Checking for updates...")
-        threading.Thread(target=self._update_worker, args=(url,), daemon=True).start()
+        threading.Thread(target=self._update_worker, args=(DEFAULT_UPDATE_URL,), daemon=True).start()
 
     def _update_worker(self, url):
         try:
