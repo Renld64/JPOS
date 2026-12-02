@@ -24,7 +24,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from tkinter import messagebox, simpledialog, ttk
 
-APP_VERSION = "1.11.0"
+APP_VERSION = "1.11.1"
 DEFAULT_UPDATE_URL = "https://api.github.com/repos/Renld64/JPOS-Updates/releases/latest"
 
 APP_DATA = Path(os.getenv("APPDATA", str(Path.home()))) / "JPOSDataBackup"
@@ -521,7 +521,7 @@ class BackupApp:
         style.configure("Card.TLabel", background=card, foreground=ink, font=("Segoe UI", 10))
         style.configure("Muted.TLabel", background=card, foreground=muted, font=("Segoe UI", 9))
         style.configure("Heading.TLabel", background=card, foreground=ink, font=("Segoe UI", 12, "bold"))
-        style.configure("TButton", font=("Segoe UI", 9, "bold"), padding=(12, 8), background="#e9eef7", foreground=ink, borderwidth=0)
+        style.configure("TButton", font=("Segoe UI", 9, "bold"), padding=(12, 5), background="#e9eef7", foreground=ink, borderwidth=0)
         style.map("TButton", background=[("active", "#dbe6f5"), ("disabled", "#edf1f6")])
         style.configure("Primary.TButton", background=accent, foreground="white", padding=(18, 10))
         style.map("Primary.TButton", background=[("active", "#117461"), ("disabled", "#94a3b8")], foreground=[("disabled", "white")])
@@ -529,10 +529,10 @@ class BackupApp:
         style.map("Card.TCheckbutton", background=[("active", card)])
         style.configure("TEntry", padding=5, fieldbackground="#f6f8fc", bordercolor="#d7e0ed")
 
-        main = ttk.Frame(self.root, padding=(24, 20))
+        main = ttk.Frame(self.root, padding=(24, 12))
         main.pack(fill="both", expand=True)
         header = ttk.Frame(main)
-        header.pack(fill="x", pady=(0, 16))
+        header.pack(fill="x", pady=(0, 8))
         self.header_icon = self.app_icon.subsample(4, 4)
         ttk.Label(header, image=self.header_icon).pack(side="left", padx=(0, 14))
         header_text = ttk.Frame(header)
@@ -549,11 +549,11 @@ class BackupApp:
         content.columnconfigure(1, weight=2, uniform="columns")
         content.rowconfigure(1, weight=1)
 
-        def panel(parent, title, subtitle, row, column, sticky="nsew", padx=(0, 0), pady=(0, 12)):
-            frame = ttk.Frame(parent, style="Card.TFrame", padding=16)
+        def panel(parent, title, subtitle, row, column, sticky="nsew", padx=(0, 0), pady=(0, 8)):
+            frame = ttk.Frame(parent, style="Card.TFrame", padding=12)
             frame.grid(row=row, column=column, sticky=sticky, padx=padx, pady=pady)
             ttk.Label(frame, text=title, style="Heading.TLabel").pack(anchor="w")
-            ttk.Label(frame, text=subtitle, style="Muted.TLabel", wraplength=390).pack(anchor="w", pady=(3, 10))
+            ttk.Label(frame, text=subtitle, style="Muted.TLabel", wraplength=390).pack(anchor="w", pady=(2, 5))
             return frame
 
         src = panel(content, "Backup sources", "Choose files or folders to copy.", 0, 0, padx=(0, 12))
@@ -569,11 +569,11 @@ class BackupApp:
         self.dest_list = tk.Listbox(dest, height=2, selectmode=tk.EXTENDED, bg="#f6f8fc", fg=ink, selectbackground=accent, selectforeground="white", relief="flat", highlightthickness=1, highlightbackground="#e1e8f2", font=("Segoe UI", 10), activestyle="none")
         self.dest_list.pack(fill="x")
         buttons = ttk.Frame(dest, style="Card.TFrame")
-        buttons.pack(fill="x", pady=(10, 0))
+        buttons.pack(fill="x", pady=(5, 0))
         ttk.Button(buttons, text="+ Add destination", command=self._add_destination).pack(side="left")
         ttk.Button(buttons, text="Remove selected", command=self._remove_destinations).pack(side="left", padx=8)
         ttk.Button(buttons, text="Enter path", command=self._add_destination_manual).pack(side="left")
-        ttk.Separator(dest).pack(fill="x", pady=10)
+        ttk.Separator(dest).pack(fill="x", pady=6)
         ttk.Label(dest, text="File modification date", style="Heading.TLabel").pack(anchor="w")
         self.filter_var = tk.BooleanVar()
         self.auto_filter_var = tk.BooleanVar()
@@ -591,7 +591,8 @@ class BackupApp:
             button = ttk.Button(range_row, text="Choose date & time", command=lambda v=variable: DateTimePicker(self.root, v))
             button.pack(side="left")
             self.date_widgets.append((entry, button))
-        ttk.Label(dest, text="YYYY-MM-DD hh:mm AM/PM; includes the entire To minute.", style="Muted.TLabel").pack(anchor="w", pady=(5, 0))
+        self.date_help = ttk.Label(dest, text="YYYY-MM-DD hh:mm AM/PM; includes the entire To minute.", style="Muted.TLabel", wraplength=460)
+        self.date_help.pack(anchor="w", fill="x", pady=(3, 0))
 
         usb = panel(content, "USB backup", "Automatically include connected removable drives.", 0, 1)
         self.auto_usb_var = tk.BooleanVar()
@@ -602,8 +603,8 @@ class BackupApp:
         ttk.Label(usb_row, text="Folder name", style="Card.TLabel").pack(side="left")
         ttk.Entry(usb_row, textvariable=self.usb_folder_var, width=18).pack(side="right")
 
-        right = ttk.Frame(content, style="Card.TFrame", padding=16)
-        right.grid(row=1, column=1, sticky="nsew", pady=(0, 12))
+        right = ttk.Frame(content, style="Card.TFrame", padding=12)
+        right.grid(row=1, column=1, sticky="nsew", pady=(0, 8))
         ttk.Label(right, text="Backup schedule", style="Heading.TLabel").pack(anchor="w")
         ttk.Label(right, text="Keep this app open and Windows awake.", style="Muted.TLabel").pack(anchor="w", pady=(3, 10))
         self.schedule_var = tk.BooleanVar()
@@ -621,7 +622,7 @@ class BackupApp:
         ttk.Label(time_row, text="Daily time (12-hour)", style="Card.TLabel").pack(side="left")
         self.schedule_time_entry = ttk.Entry(time_row, textvariable=self.time_var, width=12)
         self.schedule_time_entry.pack(side="right")
-        ttk.Separator(right).pack(fill="x", pady=15)
+        ttk.Separator(right).pack(fill="x", pady=8)
         ttk.Label(right, text="Network access", style="Heading.TLabel").pack(anchor="w")
         self.network_status = tk.StringVar(value="Looking for shared backups...")
         ttk.Label(right, textvariable=self.network_status, style="Muted.TLabel", wraplength=275).pack(anchor="w", pady=(3, 6))
