@@ -24,7 +24,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from tkinter import messagebox, ttk
 
-APP_VERSION = "1.4.0"
+APP_VERSION = "1.4.1"
 DEFAULT_UPDATE_URL = "https://api.github.com/repos/Renld64/JPOS/releases/latest"
 
 APP_DATA = Path(os.getenv("APPDATA", str(Path.home()))) / "JPOSDataBackup"

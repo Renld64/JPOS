@@ -1,5 +1,5 @@
 #define AppName "JPOS Data Backup"
-#define AppVersion "1.4.0"
+#define AppVersion "1.4.1"
 #define AppExeName "JPOS_Data_Backup.exe"
 
 [Setup]
@@ -17,6 +17,9 @@ SolidCompression=yes
 WizardStyle=modern
 UninstallDisplayIcon={app}\{#AppExeName}
 CloseApplications=yes
+
+[Messages]
+ConfirmUninstall=Remove JPOS Data Backup? Your backup files, settings, and logs will be kept.
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional shortcuts:"; Flags: unchecked

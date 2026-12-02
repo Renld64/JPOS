@@ -14,3 +14,5 @@
 - Inno Setup script `installer.iss` builds a per-user installer with Start menu and optional desktop shortcuts. Installer and uninstaller were tested in a temporary directory; settings remain in APPDATA. Release v1.3.1 includes both installer and standalone executable. In-app updates currently download the standalone executable and do not run the installer.
 
 - Version 1.4.0 adds an optional file modification time filter for manual and scheduled backups. From and To use local YYYY-MM-DD HH:MM; the To minute is inclusive. Test files verified range boundaries, unchanged files, and disabled filtering.
+
+- Version 1.4.1 displays an uninstall notice that backups, settings, and logs are kept. A temporary install/uninstall test verified backup and settings markers and a non-installed user file survived.

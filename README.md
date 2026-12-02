@@ -2,7 +2,7 @@
 
 ## Windows executable
 
-For an installed copy, run `JPOS_Data_Backup_Setup_1.4.0.exe` from the GitHub release. Setup installs for the current Windows user, adds a Start menu shortcut and an uninstall entry, and can optionally create a desktop shortcut. Settings and logs remain in `%APPDATA%\JPOSDataBackup` after uninstalling.
+For an installed copy, run `JPOS_Data_Backup_Setup_1.4.1.exe` from the GitHub release. Setup installs for the current Windows user, adds a Start menu shortcut and an uninstall entry, and can optionally create a desktop shortcut. Uninstall removes the app and its shortcuts while keeping backup files, settings, and logs. Settings and logs remain in `%APPDATA%\JPOSDataBackup`.
 
 Double-click `dist\JPOS_Data_Backup.exe` to run the app. Python is not required on the target Windows PC. Copy `setup_network_share.bat` separately if you want to set up network sharing; it still needs administrator rights.
 
