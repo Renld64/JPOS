@@ -73,6 +73,14 @@ class BackupValidationTests(unittest.TestCase):
         config.update(schedule_enabled=True, schedule_frequency='Daily')
         self.assertFalse(app.hourly_schedule_due(config, datetime(2026, 12, 2, 21, 0)))
 
+    def test_daily_time_ignores_manual_backup_and_runs_once(self):
+        config = {"schedule_enabled": True, "schedule_frequency": "Daily", "schedule_time": "08:30 PM", "last_run_date": "2026-12-03", "last_daily_slot": ""}
+        self.assertFalse(app.daily_schedule_due(config, datetime(2026, 12, 3, 20, 29)))
+        self.assertTrue(app.daily_schedule_due(config, datetime(2026, 12, 3, 20, 30)))
+        config["last_daily_slot"] = "2026-12-03"
+        self.assertFalse(app.daily_schedule_due(config, datetime(2026, 12, 3, 20, 30, 30)))
+        self.assertTrue(app.daily_schedule_due(config, datetime(2026, 12, 4, 20, 30)))
+
     def test_schedule_window_day_and_overnight(self):
         config = {"schedule_window_enabled": True, "schedule_window_from": "08:00 AM", "schedule_window_to": "05:00 PM"}
         self.assertTrue(app.within_schedule_window(config, datetime(2026, 12, 2, 8, 0)))
@@ -164,6 +172,9 @@ class BackupValidationTests(unittest.TestCase):
                 try:
                     ui = app.BackupApp(root)
                     ui.schedule_backup_btn.invoke()
+                    thread_before = ui.busy
+                    self.assertFalse(thread_before)
+                    ui.backup_btn.invoke()
                     self.assertTrue(ui.busy)
                     self.assertEqual(str(ui.schedule_backup_btn["state"]), "disabled")
                     root.after(200, root.quit)

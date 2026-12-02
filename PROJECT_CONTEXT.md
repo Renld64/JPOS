@@ -48,3 +48,5 @@
 - Version 1.16.0 replaces the tutorial message with an animated seven-step guide whose first screen describes recent changes. It opens automatically once after each version change and can be reopened from Tutorial. Tested animation and all navigation steps in the Windows Tk UI; future releases must update the What is new text.
 
 - Version 1.17.0 animates the schedule status while monitoring and changes it to animated Copying files text while a backup runs. The separate progress bar remains active during copying. Verified actual Tk status changes on Windows; animation only indicates activity, not a successful copy.
+
+- Version 1.18.0 replaces the schedule panel's immediate backup button with Save schedule, defaults new configurations to Daily, and tracks daily scheduled attempts separately from manual backup results. Scheduled jobs use saved settings instead of saving unsaved form edits. Tested a real temporary manual copy followed by a scheduled daily copy at a simulated time, plus 14 unit tests. Existing frequency settings are preserved.

@@ -24,7 +24,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from tkinter import messagebox, simpledialog, ttk
 
-APP_VERSION = "1.17.0"
+APP_VERSION = "1.18.0"
 DEFAULT_UPDATE_URL = "https://api.github.com/repos/Renld64/JPOS-Updates/releases/latest"
 
 APP_DATA = Path(os.getenv("APPDATA", str(Path.home()))) / "JPOSDataBackup"
@@ -46,12 +46,13 @@ DEFAULTS = {
     "auto_usb": True,
     "usb_folder_name": "JPOS_Backup",
     "schedule_enabled": False,
-    "schedule_frequency": "Hourly",
+    "schedule_frequency": "Daily",
     "schedule_time": "20:00",
     "schedule_window_enabled": False,
     "schedule_window_from": "08:00 AM",
     "schedule_window_to": "05:00 PM",
     "last_hourly_slot": "",
+    "last_daily_slot": "",
     "last_run_date": "",
     "filter_enabled": False,
     "filter_auto": True,
@@ -153,6 +154,17 @@ def hourly_schedule_due(config, now):
             and now.minute == 0 and config.get("last_hourly_slot") != slot)
 
 
+def daily_schedule_due(config, now):
+    """Daily schedules run once at the selected local minute, independently of manual runs."""
+    if not config.get("schedule_enabled") or config.get("schedule_frequency") != "Daily":
+        return False
+    try:
+        scheduled_time = parse_clock(config.get("schedule_time", "")).strftime("%H:%M")
+    except ValueError:
+        return False
+    return now.strftime("%H:%M") == scheduled_time and config.get("last_daily_slot") != now.date().isoformat()
+
+
 def within_schedule_window(config, now):
     """Limit automatic runs to the selected local clock times, including overnight windows."""
     if not config.get("schedule_window_enabled", False):
@@ -181,7 +193,7 @@ def schedule_status(config, enabled, frequency, busy, updating, now):
     if frequency == "Hourly":
         next_hour = (now.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1))
         return f"Hourly active; next check {next_hour.strftime('%I:%M %p')}."
-    return "Daily schedule active. Keep this app open."
+    return f"Daily at {display_clock(config.get('schedule_time', ''))}. Keep app open."
 
 
 def display_clock(value):
@@ -675,7 +687,7 @@ class BackupApp:
         self.schedule_time_entry.pack(side="right")
         schedule_actions = ttk.Frame(right, style="Card.TFrame")
         schedule_actions.pack(fill="x", pady=(5, 0))
-        self.schedule_backup_btn = ttk.Button(schedule_actions, text="Back up now", command=self._start_backup)
+        self.schedule_backup_btn = ttk.Button(schedule_actions, text="Save schedule", command=self._save_schedule)
         self.schedule_backup_btn.pack(side="left")
         ttk.Button(schedule_actions, text="Set hours", command=self._configure_schedule_window).pack(side="left", padx=(5, 0))
         self.backup_progress = ttk.Progressbar(schedule_actions, mode="indeterminate", length=50)
@@ -863,11 +875,11 @@ class BackupApp:
         controls = ttk.Frame(frame)
         controls.pack(fill="x")
         steps = [
-            (f"What's new in {APP_VERSION}", "The schedule status now pulses while monitoring and animates while copying. Use Set hours to limit automatic backups; the clock and automatic file-date range use your PC local time."),
+            (f"What's new in {APP_VERSION}", "Save schedule sets the daily time without copying immediately. Back up now starts a manual copy. A manual backup no longer blocks the later daily run."),
             ("1. Choose your sources", "Use + File, + Folder, or Enter path under Backup sources to choose what to copy."),
             ("2. Choose a destination", "Add a destination folder or enable USB backup. You can enter a path manually."),
             ("3. Choose file dates", "The file modification date controls filter which files are copied. Leave the filter off to include all dates, or choose automatic or manual dates."),
-            ("4. Set an automatic schedule", "Enable automatic backup, select Hourly or Daily, and click Save settings. Select Set hours to restrict automatic runs to a local-time window."),
+            ("4. Set an automatic schedule", "Enable automatic backup, choose Daily and enter a time, then click Save schedule. Use Set hours only if you also want to restrict allowed hours."),
             ("5. Start or check a backup", "Back up now runs immediately. The schedule indicator pulses while monitoring and the bar moves while copying. Read the result below or open the log. Keep the app open and the PC awake for scheduled runs."),
             ("6. Network and updates", "Find shared backups or enter a network path manually. Use Check for updates to install the latest release inside JPOS."),
         ]
@@ -1006,8 +1018,22 @@ class BackupApp:
             messagebox.showinfo("Saved", "Settings saved.")
         return True
 
+    def _save_schedule(self):
+        if self._save_settings(show=False):
+            if self.config["schedule_enabled"]:
+                if self.config["schedule_frequency"] == "Daily":
+                    message = f"Daily backup scheduled for {display_clock(self.config['schedule_time'])}. Keep JPOS open and Windows awake."
+                else:
+                    message = "Hourly backup schedule saved. Keep JPOS open and Windows awake."
+            else:
+                message = "Automatic backup is off. Enable it to run on a schedule."
+            self.status.set(message)
+            messagebox.showinfo("Schedule saved", message, parent=self.root)
+
     def _start_backup(self, hourly_slot=None, scheduled=False):
-        if self.busy or self.updating or not self._save_settings(show=False):
+        if self.busy or self.updating:
+            return
+        if not scheduled and not self._save_settings(show=False):
             return
         if scheduled and (not self.config["schedule_enabled"] or self.config["schedule_frequency"] != ("Hourly" if hourly_slot else "Daily")):
             return
@@ -1029,6 +1055,9 @@ class BackupApp:
 
         if hourly_slot:
             self.config["last_hourly_slot"] = hourly_slot
+            save_config(self.config)
+        elif scheduled:
+            self.config["last_daily_slot"] = datetime.now().date().isoformat()
             save_config(self.config)
         self.busy = True
         self._refresh_schedule_status()
@@ -1071,7 +1100,8 @@ class BackupApp:
                 if hourly_schedule_due(self.config, now) and getattr(self, "_last_hourly_attempt", "") != slot:
                     self._last_hourly_attempt = slot
                     self._start_backup(hourly_slot=slot, scheduled=True)
-                elif self.config.get("schedule_frequency") == "Daily" and now.strftime("%H:%M") == parse_clock(self.config.get("schedule_time", "")).strftime("%H:%M") and self.config.get("last_run_date") != now.date().isoformat():
+                elif daily_schedule_due(self.config, now) and getattr(self, "_last_daily_attempt", "") != now.date().isoformat():
+                    self._last_daily_attempt = now.date().isoformat()
                     self._start_backup(scheduled=True)
         finally:
             if hasattr(self, "schedule_status"):
