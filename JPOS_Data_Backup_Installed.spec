@@ -22,6 +22,7 @@ exe = EXE(
     [],
     exclude_binaries=True,
     name='JPOS_Data_Backup',
+    version='version_info.txt',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

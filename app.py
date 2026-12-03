@@ -26,7 +26,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from tkinter import messagebox, simpledialog, ttk
 
-APP_VERSION = "1.27.0"
+APP_VERSION = "1.28.0"
 DEFAULT_UPDATE_URL = "https://api.github.com/repos/Renld64/JPOS-Updates/releases/latest"
 
 APP_DATA = Path(os.getenv("APPDATA", str(Path.home()))) / "JPOSDataBackup"
@@ -362,7 +362,7 @@ def check_update(url):
         version = info["tag_name"].removeprefix("v")
         assets = [asset for asset in info.get("assets", []) if asset.get("name") == f"JPOS_Data_Backup_Setup_{version}.exe"]
         if len(assets) != 1:
-            raise ValueError("The release does not contain the matching JPOS setup installer.")
+            raise ValueError("The release does not contain the matching DATA BACKUPS setup installer.")
         download_url = assets[0]["browser_download_url"]
         digest = assets[0].get("digest")
     else:
@@ -427,7 +427,7 @@ try {{
     Start-Process -FilePath (Join-Path $item.InstallLocation 'JPOS_Data_Backup.exe')
 }} catch {{
     Add-Type -AssemblyName PresentationFramework
-    [System.Windows.MessageBox]::Show("Update could not be completed: $($_.Exception.Message)`nRun the downloaded setup from: {safe_path}", 'JPOS Update') | Out-Null
+    [System.Windows.MessageBox]::Show("Update could not be completed: $($_.Exception.Message)`nRun the downloaded setup from: {safe_path}", 'DATA BACKUPS Update') | Out-Null
 }}
 """
     encoded = base64.b64encode(script.encode("utf-16le")).decode("ascii")
@@ -605,7 +605,7 @@ class SpiralIndicator(tk.Canvas):
 class BackupApp:
     def __init__(self, root):
         self.root = root
-        self.root.title("JPOS Data Backup")
+        self.root.title("DATA BACKUPS")
         self.root.geometry("980x760")
         self.root.minsize(880, 760)
         self.app_icon = tk.PhotoImage(file=str(Path(__file__).resolve().parent / "assets" / "jpos_icon.png"))
@@ -672,9 +672,8 @@ class BackupApp:
         ttk.Label(header, textvariable=self.live_clock, foreground=muted, font=("Segoe UI", 9)).pack(side="right", anchor="n")
         header_text = ttk.Frame(header)
         header_text.pack(side="left", fill="x", expand=True)
-        ttk.Label(header_text, text="JPOS", foreground=accent, font=("Segoe UI", 10, "bold")).pack(anchor="w")
-        ttk.Label(header_text, text="Data Backup", font=("Segoe UI", 23, "bold")).pack(anchor="w")
-        ttk.Label(header_text, text="Keep your essential JPOS data protected and accessible.", foreground=muted).pack(anchor="w")
+        ttk.Label(header_text, text="DATA BACKUPS", font=("Segoe UI", 23, "bold")).pack(anchor="w")
+        ttk.Label(header_text, text="Keep your essential data protected and accessible.", foreground=muted).pack(anchor="w")
 
         footer = ttk.Frame(main)
         footer.pack(side="bottom", fill="x")
@@ -795,7 +794,7 @@ class BackupApp:
         ttk.Button(actions, text="Tutorial", command=self._show_tutorial).pack(side="left", padx=(8, 0))
         self.update_btn = ttk.Button(actions, text="Check for updates", command=self._check_updates)
         self.update_btn.pack(side="right")
-        self.status = tk.StringVar(value="Ready to back up your JPOS data.")
+        self.status = tk.StringVar(value="Ready to back up your data.")
         ttk.Label(footer, textvariable=self.status, foreground=muted, wraplength=880).pack(anchor="w")
         self.credit = ttk.Label(footer, text="Developed by renalddevs/arnorld", foreground=muted, font=("Segoe UI", 9))
         self.credit.pack(anchor="e", pady=(5, 0))
@@ -959,13 +958,13 @@ class BackupApp:
         controls = ttk.Frame(frame)
         controls.pack(fill="x")
         steps = [
-            (f"What's new in {APP_VERSION}", "Use Start schedule to enable and save automatic backups. The green spiral animates while monitoring or copying. The status tells you whether it is waiting or copying."),
+            (f"What's new in {APP_VERSION}", "The app is now called DATA BACKUPS. Your existing settings, backup destinations, and update connection are retained."),
             ("1. Choose your sources", "Use + File, + Folder, or Enter path under Backup sources to choose what to copy."),
             ("2. Choose a destination", "Add a destination folder or enable USB backup. You can enter a path manually."),
             ("3. Choose file dates", "The file modification date controls filter which files are copied. Leave the filter off to include all dates, or choose automatic or manual dates."),
             ("4. Set an automatic schedule", "Choose Hourly or Daily. For Daily, enter a 24-hour time such as 21:30. Click Start schedule. Use Stop schedule to pause future runs. Set hours can limit when automatic runs are allowed."),
-            ("5. Start or check a backup", "Back up now runs immediately. The green spiral animates while monitoring or copying; the status says when files are being copied. Closing the window keeps JPOS running in the notification area. Keep Windows awake for scheduled runs."),
-            ("6. Network and updates", "Find shared backups or enter a network path manually. Use Check for updates to install the latest release inside JPOS."),
+            ("5. Start or check a backup", "Back up now runs immediately. The green spiral animates while monitoring or copying; the status says when files are being copied. Closing the window keeps DATA BACKUPS running in the notification area. Keep Windows awake for scheduled runs."),
+            ("6. Network and updates", "Find shared backups or enter a network path manually. Use Check for updates to install the latest release inside DATA BACKUPS."),
         ]
         self.tutorial_step = 0
         previous = ttk.Button(controls, text="Back")
@@ -1111,9 +1110,9 @@ class BackupApp:
         if self._save_settings(show=False):
             if self.config["schedule_enabled"]:
                 if self.config["schedule_frequency"] == "Daily":
-                    message = f"Daily backup scheduled for {display_schedule_clock(self.config['schedule_time'])}. Keep JPOS open and Windows awake."
+                    message = f"Daily backup scheduled for {display_schedule_clock(self.config['schedule_time'])}. Keep DATA BACKUPS open and Windows awake."
                 else:
-                    message = "Hourly backup schedule saved. Keep JPOS open and Windows awake."
+                    message = "Hourly backup schedule saved. Keep DATA BACKUPS open and Windows awake."
             else:
                 message = "Automatic backup is off. Enable it to run on a schedule."
             self.status.set(message)
@@ -1296,13 +1295,13 @@ class BackupApp:
         popup.protocol("WM_DELETE_WINDOW", lambda: None)
         frame = ttk.Frame(popup, padding=20)
         frame.pack(fill="both", expand=True)
-        ttk.Label(frame, text=f"Downloading JPOS {version}", font=("Segoe UI", 13, "bold")).pack(anchor="w")
+        ttk.Label(frame, text=f"Downloading DATA BACKUPS {version}", font=("Segoe UI", 13, "bold")).pack(anchor="w")
         self.download_text = tk.StringVar(value="Connecting to the update server...")
         ttk.Label(frame, textvariable=self.download_text, wraplength=390).pack(anchor="w", pady=(8, 10))
         self.download_progress = ttk.Progressbar(frame, mode="indeterminate", length=380)
         self.download_progress.pack(fill="x")
         self.download_progress.start(80)
-        ttk.Label(frame, text="JPOS will restart after the download is verified.", wraplength=390).pack(anchor="w", pady=(10, 0))
+        ttk.Label(frame, text="DATA BACKUPS will restart after the download is verified.", wraplength=390).pack(anchor="w", pady=(10, 0))
         popup.grab_set()
         popup.update_idletasks()
 
@@ -1354,7 +1353,7 @@ class BackupApp:
             messagebox.showerror("Update download failed", error, parent=self.root)
         else:
             try:
-                self.download_text.set("Verified. Starting the installer and restarting JPOS...")
+                self.download_text.set("Verified. Starting the installer and restarting DATA BACKUPS...")
                 self.root.update_idletasks()
                 launch_update_installer(destination)
             except OSError as exc:
@@ -1376,9 +1375,9 @@ class BackupApp:
             self.root.after(0, self._exit_application)
 
         image = Image.open(Path(__file__).resolve().parent / "assets" / "windows_app.ico")
-        self.tray = pystray.Icon("JPOSDataBackup", image, "JPOS Data Backup",
-                                 pystray.Menu(pystray.MenuItem("Open JPOS", show, default=True),
-                                              pystray.MenuItem("Exit JPOS", quit_app)))
+        self.tray = pystray.Icon("JPOSDataBackup", image, "DATA BACKUPS",
+                                 pystray.Menu(pystray.MenuItem("Open DATA BACKUPS", show, default=True),
+                                              pystray.MenuItem("Exit DATA BACKUPS", quit_app)))
         self.tray.run_detached()
 
     def _restore_window(self):
@@ -1398,7 +1397,7 @@ class BackupApp:
         if self.updating:
             messagebox.showinfo("Update in progress", "Wait for the update check or download to finish.", parent=self.root)
             return
-        if self.busy and not messagebox.askyesno("Backup running", "A backup is running. Exit JPOS anyway?", parent=self.root):
+        if self.busy and not messagebox.askyesno("Backup running", "A backup is running. Exit DATA BACKUPS anyway?", parent=self.root):
             return
         self._shutdown()
 
@@ -1472,7 +1471,7 @@ if __name__ == "__main__":
     except Exception:
         logging.exception("Could not initialize the notification area icon")
         if "--background" in sys.argv:
-            messagebox.showwarning("JPOS notification area", "The notification icon could not start. JPOS will remain open so you can access it.", parent=root)
+            messagebox.showwarning("DATA BACKUPS notification area", "The notification icon could not start. DATA BACKUPS will remain open so you can access it.", parent=root)
     else:
         if "--background" in sys.argv:
             root.withdraw()

@@ -1,12 +1,12 @@
-#define AppName "JPOS Data Backup"
-#define AppVersion "1.27.0"
+#define AppName "DATA BACKUPS"
+#define AppVersion "1.28.0"
 #define AppExeName "JPOS_Data_Backup.exe"
 
 [Setup]
 AppId={{E68D0F8C-8D37-40E7-B2BA-7A63F2DA86F7}
 AppName={#AppName}
 AppVersion={#AppVersion}
-AppPublisher=JPOS
+AppPublisher=DATA BACKUPS
 DefaultDirName={localappdata}\Programs\JPOS Data Backup
 DefaultGroupName={#AppName}
 PrivilegesRequired=lowest
@@ -20,7 +20,7 @@ UninstallDisplayIcon={app}\{#AppExeName}
 CloseApplications=yes
 
 [Messages]
-ConfirmUninstall=Remove JPOS Data Backup? Your backup files, settings, and logs will be kept.
+ConfirmUninstall=Remove DATA BACKUPS? Your backup files, settings, and logs will be kept.
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional shortcuts:"; Flags: unchecked
