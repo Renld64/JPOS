@@ -26,7 +26,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from tkinter import messagebox, simpledialog, ttk
 
-APP_VERSION = "1.29.0"
+APP_VERSION = "1.30.0"
 DEFAULT_UPDATE_URL = "https://api.github.com/repos/Renld64/JPOS-Updates/releases/latest"
 
 APP_DATA = Path(os.getenv("APPDATA", str(Path.home()))) / "JPOSDataBackup"
@@ -801,8 +801,12 @@ class BackupApp:
         self.update_btn.pack(side="right")
         self.status = tk.StringVar(value="Ready to back up your data.")
         ttk.Label(footer, textvariable=self.status, foreground=muted, wraplength=880).pack(anchor="w")
-        self.credit = ttk.Label(footer, text="Developed by renalddevs/arnorld", foreground=muted, font=("Segoe UI", 9))
-        self.credit.pack(anchor="e", pady=(5, 0))
+        footer_info = ttk.Frame(footer)
+        footer_info.pack(fill="x", pady=(5, 0))
+        self.version_label = ttk.Label(footer_info, text=f"Version {APP_VERSION}", foreground=muted, font=("Segoe UI", 9))
+        self.version_label.pack(side="left")
+        self.credit = ttk.Label(footer_info, text="Developed by renalddevs/arnorld", foreground=muted, font=("Segoe UI", 9))
+        self.credit.pack(side="right")
 
     def _clock_tick(self):
         now = datetime.now()
@@ -963,7 +967,7 @@ class BackupApp:
         controls = ttk.Frame(frame)
         controls.pack(fill="x")
         steps = [
-            (f"What's new in {APP_VERSION}", "Start schedule is green and Stop schedule is red. Editing and action controls are locked while a backup is copying, then restored when it finishes."),
+            (f"What's new in {APP_VERSION}", "The installed app version is now displayed at the bottom of the window."),
             ("1. Choose your sources", "Use + File, + Folder, or Enter path under Backup sources to choose what to copy."),
             ("2. Choose a destination", "Add a destination folder or enable USB backup. You can enter a path manually."),
             ("3. Choose file dates", "The file modification date controls filter which files are copied. Leave the filter off to include all dates, or choose automatic or manual dates."),
