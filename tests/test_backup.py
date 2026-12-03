@@ -177,6 +177,34 @@ class BackupValidationTests(unittest.TestCase):
         with patch('app.subprocess.run', return_value=SimpleNamespace(returncode=1, stdout='')), patch('app.socket.socket', side_effect=OSError):
             self.assertEqual(app.discover_network_backups(), [])
 
+    def test_start_schedule_waits_and_validates_paths(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "file.txt"
+            source.write_text("test")
+            destination = Path(directory) / "destination"
+            destination.mkdir()
+            config = dict(app.DEFAULTS, sources=[str(source)], destinations=[str(destination)], auto_usb=False, schedule_enabled=False, schedule_frequency="Hourly")
+            with patch.object(app, "load_config", return_value=config), patch.object(app, "save_config"), patch.object(app.threading, "Thread") as thread, patch.object(app.messagebox, "showinfo"), patch.object(app.messagebox, "showerror") as error:
+                root = tk.Tk()
+                try:
+                    ui = app.BackupApp(root)
+                    ui.start_schedule_btn.invoke()
+                    self.assertTrue(ui.config["schedule_enabled"])
+                    self.assertTrue(ui.backup_progress.running)
+                    self.assertFalse(ui.busy)
+                    thread.assert_not_called()
+                    self.assertFalse((destination / "file.txt").exists())
+                    ui.config["sources"] = []
+                    ui.config["schedule_enabled"] = False
+                    ui.schedule_var.set(False)
+                    ui._refresh_schedule_status()
+                    ui.start_schedule_btn.invoke()
+                    self.assertFalse(ui.config["schedule_enabled"])
+                    self.assertFalse(ui.backup_progress.running)
+                    error.assert_called_once()
+                finally:
+                    root.destroy()
+
     def test_schedule_button_and_animation_follow_backup(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "file.txt"

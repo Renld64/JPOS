@@ -26,7 +26,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from tkinter import messagebox, simpledialog, ttk
 
-APP_VERSION = "1.23.0"
+APP_VERSION = "1.24.0"
 DEFAULT_UPDATE_URL = "https://api.github.com/repos/Renld64/JPOS-Updates/releases/latest"
 
 APP_DATA = Path(os.getenv("APPDATA", str(Path.home()))) / "JPOSDataBackup"
@@ -749,7 +749,11 @@ class BackupApp:
         self.schedule_backup_btn = ttk.Button(schedule_actions, text="Save schedule", command=self._save_schedule)
         self.schedule_backup_btn.pack(side="left")
         ttk.Button(schedule_actions, text="Set hours", command=self._configure_schedule_window).pack(side="left", padx=(5, 0))
-        self.backup_progress = SpiralIndicator(schedule_actions)
+        start_row = ttk.Frame(right, style="Card.TFrame")
+        start_row.pack(fill="x", pady=(4, 0))
+        self.start_schedule_btn = ttk.Button(start_row, text="Start schedule", command=self._start_schedule)
+        self.start_schedule_btn.pack(side="left")
+        self.backup_progress = SpiralIndicator(start_row)
         self.backup_progress.pack(side="left", padx=(8, 0))
         ttk.Separator(right).pack(fill="x", pady=4)
         ttk.Label(right, text="Network access", style="Heading.TLabel").pack(anchor="w")
@@ -938,11 +942,11 @@ class BackupApp:
         controls = ttk.Frame(frame)
         controls.pack(fill="x")
         steps = [
-            (f"What's new in {APP_VERSION}", "The green backup schedule spiral is larger and easier to see. It animates while JPOS monitors your schedule or copies files. The status tells you whether it is waiting or copying."),
+            (f"What's new in {APP_VERSION}", "Use Start schedule to enable and save automatic backups. The green spiral animates while monitoring or copying. The status tells you whether it is waiting or copying."),
             ("1. Choose your sources", "Use + File, + Folder, or Enter path under Backup sources to choose what to copy."),
             ("2. Choose a destination", "Add a destination folder or enable USB backup. You can enter a path manually."),
             ("3. Choose file dates", "The file modification date controls filter which files are copied. Leave the filter off to include all dates, or choose automatic or manual dates."),
-            ("4. Set an automatic schedule", "Enable automatic backup and choose Hourly or Daily. For Daily, enter a 24-hour time such as 21:30. Click Save schedule. Set hours can limit when automatic runs are allowed."),
+            ("4. Set an automatic schedule", "Choose Hourly or Daily. For Daily, enter a 24-hour time such as 21:30. Click Start schedule. Set hours can limit when automatic runs are allowed."),
             ("5. Start or check a backup", "Back up now runs immediately. The green spiral animates while monitoring or copying; the status says when files are being copied. Closing the window keeps JPOS running in the notification area. Keep Windows awake for scheduled runs."),
             ("6. Network and updates", "Find shared backups or enter a network path manually. Use Check for updates to install the latest release inside JPOS."),
         ]
@@ -1098,6 +1102,30 @@ class BackupApp:
             self.status.set(message)
             messagebox.showinfo("Schedule saved", message, parent=self.root)
 
+    def _start_schedule(self):
+        if self.busy or self.updating:
+            return
+        targets = list(self.config["destinations"])
+        if self.auto_usb_var.get():
+            targets.extend(str(Path(drive) / (self.usb_folder_var.get().strip() or "JPOS_Backup")) for drive in get_removable_drives())
+        try:
+            validate_backup_paths(self.config["sources"], targets)
+        except (ValueError, OSError) as exc:
+            messagebox.showerror("Backup requirements not met", str(exc), parent=self.root)
+            return
+        previous = self.schedule_var.get()
+        self.schedule_var.set(True)
+        if not self._save_settings(show=False):
+            self.schedule_var.set(previous)
+            self._refresh_schedule_status()
+            return
+        if self.config["schedule_frequency"] == "Daily":
+            message = f"Daily schedule started. Next backup is at {display_schedule_clock(self.config['schedule_time'])}, within any allowed hours."
+        else:
+            message = "Hourly schedule started. The first backup is due in the next hour, within any allowed hours."
+        self.status.set(message)
+        messagebox.showinfo("Schedule started", message, parent=self.root)
+
     def _start_backup(self, hourly_slot=None, scheduled=False):
         if self.busy or self.updating:
             return
@@ -1135,6 +1163,7 @@ class BackupApp:
         self._refresh_schedule_status()
         self.backup_btn.configure(state="disabled")
         self.schedule_backup_btn.configure(state="disabled")
+        self.start_schedule_btn.configure(state="disabled")
         self.status.set("Backup running...")
         threading.Thread(target=self._backup_worker, args=(unique, parse_filter(self.config), sources, scheduled), daemon=True).start()
 
@@ -1155,6 +1184,7 @@ class BackupApp:
         self._refresh_schedule_status()
         self.backup_btn.configure(state="normal")
         self.schedule_backup_btn.configure(state="normal")
+        self.start_schedule_btn.configure(state="normal")
         summary = "Backup finished. " + " | ".join(results)
         self.status.set(summary)
         self.config["last_run_date"] = datetime.now().date().isoformat()

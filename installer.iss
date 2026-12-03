@@ -1,5 +1,5 @@
 #define AppName "JPOS Data Backup"
-#define AppVersion "1.23.0"
+#define AppVersion "1.24.0"
 #define AppExeName "JPOS_Data_Backup.exe"
 
 [Setup]

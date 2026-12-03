@@ -60,3 +60,5 @@
 - Version 1.22.0 changes the green schedule loading indicator from a ring to an eight-dot animated spiral inspired by Loading UI. It animates during scheduled monitoring or copying and is muted when idle; status text describes activity. Fifteen tests and an actual Tk animation/minimum-window check passed.
 
 - Version 1.23.0 enlarges the spiral from 24 to 30 pixels, uses larger dots, and increases green contrast in active and idle states. Idle remains static; animation means monitoring or copying, not successful backup. Fifteen tests passed and the real Windows window was visually checked at normal and minimum sizes.
+
+- Version 1.24.0 adds a Start schedule button which checks source/destination paths, enables and saves the selected automatic schedule, and starts the green monitoring indicator without immediately copying. Save schedule and the separate Back up now remain available. Invalid paths do not activate it. Sixteen tests passed and all schedule/network controls were checked against ancestor clipping at 880x760.
