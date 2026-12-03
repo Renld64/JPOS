@@ -61,10 +61,10 @@ class BackupValidationTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 app.source_date_range([str(root / 'missing')])
 
-    def test_hourly_schedule_runs_once_at_start_of_each_hour(self):
+    def test_hourly_schedule_runs_once_per_hour_even_if_delayed(self):
         config = {'schedule_enabled': True, 'schedule_frequency': 'Hourly', 'last_hourly_slot': ''}
         self.assertTrue(app.hourly_schedule_due(config, datetime(2026, 12, 2, 20, 0, 15)))
-        self.assertFalse(app.hourly_schedule_due(config, datetime(2026, 12, 2, 20, 1)))
+        self.assertTrue(app.hourly_schedule_due(config, datetime(2026, 12, 2, 20, 1)))
         config['last_hourly_slot'] = '2026-12-02 20'
         self.assertFalse(app.hourly_schedule_due(config, datetime(2026, 12, 2, 20, 0, 45)))
         self.assertTrue(app.hourly_schedule_due(config, datetime(2026, 12, 2, 21, 0)))
@@ -110,13 +110,14 @@ class BackupValidationTests(unittest.TestCase):
         class FixedDateTime(datetime):
             @classmethod
             def now(cls):
-                return cls(2026, 12, 2, 20, 0, 15)
+                return cls(2026, 12, 2, 20, 2, 15)
         ui = app.BackupApp.__new__(app.BackupApp)
         ui.config = {'schedule_enabled': True, 'schedule_frequency': 'Hourly', 'last_hourly_slot': ''}
         ui.busy = False
         ui.updating = False
         ui.root = Mock()
         ui._start_backup = Mock()
+        ui._hourly_armed_slot = '2026-12-02 19'
         with patch.object(app, 'datetime', FixedDateTime):
             ui._scheduler_tick()
             ui._scheduler_tick()
@@ -126,7 +127,7 @@ class BackupValidationTests(unittest.TestCase):
     def test_hourly_status_distinguishes_unsaved_running_and_waiting(self):
         config = {"schedule_enabled": True, "schedule_frequency": "Hourly"}
         now = datetime(2026, 12, 2, 20, 15)
-        self.assertIn("09:00 PM", app.schedule_status(config, True, "Hourly", False, False, now))
+        self.assertIn("21:00", app.schedule_status(config, True, "Hourly", False, False, now))
         self.assertIn("running", app.schedule_status(config, True, "Hourly", True, False, now))
         self.assertIn("Save settings", app.schedule_status(config, False, "Hourly", False, False, now))
         self.assertIn("paused", app.schedule_status(config, True, "Hourly", False, True, now))
