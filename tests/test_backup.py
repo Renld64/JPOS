@@ -197,7 +197,7 @@ class BackupValidationTests(unittest.TestCase):
                     root.after(200, root.quit)
                     root.mainloop()
                     self.assertTrue(ui.backup_progress.running)
-                    self.assertNotEqual(ui.backup_progress.angle, 0)
+                    self.assertNotEqual(ui.backup_progress.phase, 0)
                     ui._finish_backup(["test result"], scheduled=True)
                     self.assertFalse(ui.busy)
                     self.assertEqual(str(ui.schedule_backup_btn["state"]), "normal")
