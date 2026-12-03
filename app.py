@@ -26,7 +26,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from tkinter import messagebox, simpledialog, ttk
 
-APP_VERSION = "1.26.0"
+APP_VERSION = "1.27.0"
 DEFAULT_UPDATE_URL = "https://api.github.com/repos/Renld64/JPOS-Updates/releases/latest"
 
 APP_DATA = Path(os.getenv("APPDATA", str(Path.home()))) / "JPOSDataBackup"
@@ -38,6 +38,7 @@ SOURCE_FOLDERS = [Path(r"D:\data"), Path(r"D:\data.bak")]
 
 logging.basicConfig(
     filename=LOG_PATH,
+    encoding="utf-8",
     level=logging.INFO,
     format="%(asctime)s %(levelname)s: %(message)s",
 )
@@ -513,7 +514,8 @@ def copy_sources_to_target(target_base, modified_range=None, sources=None):
             if modified_range and not (modified_range[0] <= src_stat.st_mtime < modified_range[1]):
                 filtered += 1
                 return
-            if dst_file.exists():
+            existed = dst_file.exists()
+            if existed:
                 dst_stat = dst_file.stat()
                 if src_stat.st_size == dst_stat.st_size and abs(src_stat.st_mtime - dst_stat.st_mtime) < 1:
                     skipped += 1
@@ -521,6 +523,7 @@ def copy_sources_to_target(target_base, modified_range=None, sources=None):
             dst_file.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src_file, dst_file)
             copied += 1
+            logging.info("%s file: %s -> %s", "UPDATED" if existed else "NEW", src_file, dst_file)
         except Exception:
             logging.exception("Copy failed: %s", src_file)
             errors += 1
@@ -1197,12 +1200,13 @@ class BackupApp:
         threading.Thread(target=self._backup_worker, args=(unique, parse_filter(self.config), sources, scheduled), daemon=True).start()
 
     def _backup_worker(self, targets, modified_range, sources, scheduled=False):
+        logging.info("Starting %s backup", "scheduled" if scheduled else "manual")
         results = []
         for target in targets:
             try:
                 copied, skipped, errors, filtered = copy_sources_to_target(target, modified_range, sources)
                 results.append(f"{target}: {copied} copied, {skipped} unchanged, {filtered} outside date range, {errors} errors")
-                logging.info("Backup to %s: copied=%s skipped=%s errors=%s", target, copied, skipped, errors)
+                logging.info("Backup to %s: copied=%s skipped=%s outside_date_range=%s errors=%s", target, copied, skipped, filtered, errors)
             except Exception as exc:
                 logging.exception("Destination failed: %s", target)
                 results.append(f"{target}: FAILED ({exc})")

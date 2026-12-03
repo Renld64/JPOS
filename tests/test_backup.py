@@ -67,6 +67,27 @@ class BackupValidationTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     app.validate_backup_paths(sources, targets)
 
+    def test_backup_log_distinguishes_new_and_updated_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "source"
+            source.mkdir()
+            path = source / "new file.txt"
+            path.write_text("initial")
+            destination = root / "destination"
+            with self.assertLogs(level="INFO") as log:
+                self.assertEqual(app.copy_sources_to_target(destination, None, [source]), (1, 0, 0, 0))
+            self.assertIn("NEW file:", log.output[0])
+            self.assertIn(str(path), log.output[0])
+            self.assertIn(str(destination / "source" / "new file.txt"), log.output[0])
+            path.write_text("updated contents")
+            with self.assertLogs(level="INFO") as log:
+                self.assertEqual(app.copy_sources_to_target(destination, None, [source]), (1, 0, 0, 0))
+            self.assertIn("UPDATED file:", log.output[0])
+            with patch.object(app.logging, "info") as info:
+                self.assertEqual(app.copy_sources_to_target(destination, None, [source]), (0, 1, 0, 0))
+                info.assert_not_called()
+
     def test_automatic_date_range_includes_older_and_new_files(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
