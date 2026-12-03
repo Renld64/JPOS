@@ -238,6 +238,42 @@ class BackupValidationTests(unittest.TestCase):
                 finally:
                     root.destroy()
 
+    def test_stop_schedule_preserves_running_backup_and_prevents_future_runs(self):
+        config = dict(app.DEFAULTS, schedule_enabled=True, schedule_frequency="Hourly")
+        with patch.object(app, "load_config", return_value=config), patch.object(app, "save_config") as save, patch.object(app.threading, "Thread"):
+            root = tk.Tk()
+            try:
+                ui = app.BackupApp(root)
+                ui.busy = True
+                ui.stop_schedule_btn.invoke()
+                self.assertFalse(ui.config["schedule_enabled"])
+                self.assertFalse(ui.schedule_var.get())
+                self.assertTrue(ui.busy)
+                self.assertTrue(ui.backup_progress.running)
+                self.assertIn("current backup will finish", ui.status.get())
+                self.assertFalse(save.call_args.args[0]["schedule_enabled"])
+                ui.busy = False
+                ui._refresh_schedule_status()
+                self.assertFalse(ui.backup_progress.running)
+                with patch.object(ui, "_start_backup") as run:
+                    ui._scheduler_tick()
+                    run.assert_not_called()
+            finally:
+                root.destroy()
+
+    def test_stop_schedule_preserves_state_if_save_fails(self):
+        config = dict(app.DEFAULTS, schedule_enabled=True)
+        with patch.object(app, "load_config", return_value=config), patch.object(app, "save_config", side_effect=OSError("disk error")), patch.object(app.messagebox, "showerror") as error, patch.object(app.threading, "Thread"):
+            root = tk.Tk()
+            try:
+                ui = app.BackupApp(root)
+                ui.stop_schedule_btn.invoke()
+                self.assertTrue(ui.config["schedule_enabled"])
+                self.assertTrue(ui.schedule_var.get())
+                error.assert_called_once()
+            finally:
+                root.destroy()
+
     def test_schedule_button_and_animation_follow_backup(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "file.txt"

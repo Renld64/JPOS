@@ -26,7 +26,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from tkinter import messagebox, simpledialog, ttk
 
-APP_VERSION = "1.25.0"
+APP_VERSION = "1.26.0"
 DEFAULT_UPDATE_URL = "https://api.github.com/repos/Renld64/JPOS-Updates/releases/latest"
 
 APP_DATA = Path(os.getenv("APPDATA", str(Path.home()))) / "JPOSDataBackup"
@@ -765,6 +765,8 @@ class BackupApp:
         start_row.pack(fill="x", pady=(4, 0))
         self.start_schedule_btn = ttk.Button(start_row, text="Start schedule", command=self._start_schedule)
         self.start_schedule_btn.pack(side="left")
+        self.stop_schedule_btn = ttk.Button(start_row, text="Stop schedule", command=self._stop_schedule)
+        self.stop_schedule_btn.pack(side="left", padx=(5, 0))
         self.backup_progress = SpiralIndicator(start_row)
         self.backup_progress.pack(side="left", padx=(8, 0))
         ttk.Separator(right).pack(fill="x", pady=4)
@@ -958,7 +960,7 @@ class BackupApp:
             ("1. Choose your sources", "Use + File, + Folder, or Enter path under Backup sources to choose what to copy."),
             ("2. Choose a destination", "Add a destination folder or enable USB backup. You can enter a path manually."),
             ("3. Choose file dates", "The file modification date controls filter which files are copied. Leave the filter off to include all dates, or choose automatic or manual dates."),
-            ("4. Set an automatic schedule", "Choose Hourly or Daily. For Daily, enter a 24-hour time such as 21:30. Click Start schedule. Set hours can limit when automatic runs are allowed."),
+            ("4. Set an automatic schedule", "Choose Hourly or Daily. For Daily, enter a 24-hour time such as 21:30. Click Start schedule. Use Stop schedule to pause future runs. Set hours can limit when automatic runs are allowed."),
             ("5. Start or check a backup", "Back up now runs immediately. The green spiral animates while monitoring or copying; the status says when files are being copied. Closing the window keeps JPOS running in the notification area. Keep Windows awake for scheduled runs."),
             ("6. Network and updates", "Find shared backups or enter a network path manually. Use Check for updates to install the latest release inside JPOS."),
         ]
@@ -1137,6 +1139,21 @@ class BackupApp:
             message = "Hourly schedule started. The first backup is due in the next hour, within any allowed hours."
         self.status.set(message)
         messagebox.showinfo("Schedule started", message, parent=self.root)
+
+    def _stop_schedule(self):
+        new_config = {**self.config, "schedule_enabled": False}
+        try:
+            save_config(new_config)
+        except OSError as exc:
+            messagebox.showerror("Could not stop schedule", str(exc), parent=self.root)
+            return
+        self.config = new_config
+        self.schedule_var.set(False)
+        self._refresh_schedule_status()
+        if self.busy:
+            self.status.set("Schedule stopped. The current backup will finish.")
+        else:
+            self.status.set("Automatic backup schedule stopped.")
 
     def _start_backup(self, hourly_slot=None, scheduled=False):
         if self.busy or self.updating:
