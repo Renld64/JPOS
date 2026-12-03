@@ -8,6 +8,7 @@ import hashlib
 import ipaddress
 import json
 import logging
+import math
 import os
 import re
 import shutil
@@ -25,7 +26,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from tkinter import messagebox, simpledialog, ttk
 
-APP_VERSION = "1.20.0"
+APP_VERSION = "1.21.0"
 DEFAULT_UPDATE_URL = "https://api.github.com/repos/Renld64/JPOS-Updates/releases/latest"
 
 APP_DATA = Path(os.getenv("APPDATA", str(Path.home()))) / "JPOSDataBackup"
@@ -537,6 +538,47 @@ def copy_sources_to_target(target_base, modified_range=None, sources=None):
     return copied, skipped, errors, filtered
 
 
+class RingIndicator(tk.Canvas):
+    """Green round-ended loading ring, inspired by Loading UI's ring."""
+
+    def __init__(self, parent):
+        super().__init__(parent, width=24, height=24, bg="#f3fbf5", highlightthickness=0, borderwidth=0)
+        self.running = False
+        self.angle = 0
+        self.timer = None
+        self._draw()
+
+    def _draw(self):
+        self.delete("all")
+        color = "#188c77" if self.running else "#b6cfc3"
+        self.create_arc(3, 3, 21, 21, start=self.angle, extent=288, style="arc", outline=color, width=2)
+        for degrees in (self.angle, self.angle + 288):
+            radians = math.radians(degrees)
+            x, y = 12 + 9 * math.cos(radians), 12 - 9 * math.sin(radians)
+            self.create_oval(x - 1, y - 1, x + 1, y + 1, fill=color, outline=color)
+
+    def _tick(self):
+        if self.running:
+            self.angle = (self.angle - 36) % 360
+            self._draw()
+            self.timer = self.after(100, self._tick)
+
+    def start(self):
+        if not self.running:
+            self.running = True
+            self._draw()
+            self.timer = self.after(100, self._tick)
+
+    def stop(self):
+        if self.running:
+            self.running = False
+            if self.timer is not None:
+                self.after_cancel(self.timer)
+                self.timer = None
+            self.angle = 0
+            self._draw()
+
+
 class BackupApp:
     def __init__(self, root):
         self.root = root
@@ -699,8 +741,8 @@ class BackupApp:
         self.schedule_backup_btn = ttk.Button(schedule_actions, text="Save schedule", command=self._save_schedule)
         self.schedule_backup_btn.pack(side="left")
         ttk.Button(schedule_actions, text="Set hours", command=self._configure_schedule_window).pack(side="left", padx=(5, 0))
-        self.backup_progress = ttk.Progressbar(schedule_actions, mode="indeterminate", length=50)
-        self.backup_progress.pack(side="left", fill="x", expand=True, padx=(8, 0))
+        self.backup_progress = RingIndicator(schedule_actions)
+        self.backup_progress.pack(side="left", padx=(8, 0))
         ttk.Separator(right).pack(fill="x", pady=4)
         ttk.Label(right, text="Network access", style="Heading.TLabel").pack(anchor="w")
         self.network_status = tk.StringVar(value="Looking for shared backups...")
@@ -780,6 +822,10 @@ class BackupApp:
               and self.frequency_var.get() == self.config.get("schedule_frequency") and not self.updating):
             message += " " + ("[O]" if self.schedule_animation_frame % 2 else "[o]")
         self.schedule_status.set(message)
+        if self.busy or (self.config.get("schedule_enabled") and not self.updating):
+            self.backup_progress.start()
+        else:
+            self.backup_progress.stop()
 
     def _animate_schedule_status(self):
         self.schedule_animation_frame += 1
@@ -884,12 +930,12 @@ class BackupApp:
         controls = ttk.Frame(frame)
         controls.pack(fill="x")
         steps = [
-            (f"What's new in {APP_VERSION}", "JPOS starts when you sign in to Windows and keeps running in the notification area when you close the window. Right-click its tray icon to reopen or exit."),
+            (f"What's new in {APP_VERSION}", "A green loading ring spins while JPOS monitors your backup schedule or copies files. The status tells you whether it is waiting or copying."),
             ("1. Choose your sources", "Use + File, + Folder, or Enter path under Backup sources to choose what to copy."),
             ("2. Choose a destination", "Add a destination folder or enable USB backup. You can enter a path manually."),
             ("3. Choose file dates", "The file modification date controls filter which files are copied. Leave the filter off to include all dates, or choose automatic or manual dates."),
             ("4. Set an automatic schedule", "Enable automatic backup and choose Hourly or Daily. For Daily, enter a 24-hour time such as 21:30. Click Save schedule. Set hours can limit when automatic runs are allowed."),
-            ("5. Start or check a backup", "Back up now runs immediately. The schedule indicator pulses while monitoring and the bar moves while copying. Closing the window keeps JPOS running in the notification area. Keep Windows awake for scheduled runs."),
+            ("5. Start or check a backup", "Back up now runs immediately. The green ring spins while monitoring or copying; the status says when files are being copied. Closing the window keeps JPOS running in the notification area. Keep Windows awake for scheduled runs."),
             ("6. Network and updates", "Find shared backups or enter a network path manually. Use Check for updates to install the latest release inside JPOS."),
         ]
         self.tutorial_step = 0
@@ -1081,7 +1127,6 @@ class BackupApp:
         self._refresh_schedule_status()
         self.backup_btn.configure(state="disabled")
         self.schedule_backup_btn.configure(state="disabled")
-        self.backup_progress.start(80)
         self.status.set("Backup running...")
         threading.Thread(target=self._backup_worker, args=(unique, parse_filter(self.config), sources, scheduled), daemon=True).start()
 
@@ -1102,7 +1147,6 @@ class BackupApp:
         self._refresh_schedule_status()
         self.backup_btn.configure(state="normal")
         self.schedule_backup_btn.configure(state="normal")
-        self.backup_progress.stop()
         summary = "Backup finished. " + " | ".join(results)
         self.status.set(summary)
         self.config["last_run_date"] = datetime.now().date().isoformat()

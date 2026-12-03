@@ -196,11 +196,12 @@ class BackupValidationTests(unittest.TestCase):
                     self.assertEqual(str(ui.schedule_backup_btn["state"]), "disabled")
                     root.after(200, root.quit)
                     root.mainloop()
-                    self.assertGreater(float(ui.backup_progress["value"]), 0)
+                    self.assertTrue(ui.backup_progress.running)
+                    self.assertNotEqual(ui.backup_progress.angle, 0)
                     ui._finish_backup(["test result"], scheduled=True)
                     self.assertFalse(ui.busy)
                     self.assertEqual(str(ui.schedule_backup_btn["state"]), "normal")
-                    self.assertEqual(float(ui.backup_progress["value"]), 0)
+                    self.assertFalse(ui.backup_progress.running)
                 finally:
                     root.destroy()
 
