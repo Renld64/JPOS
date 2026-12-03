@@ -1,5 +1,5 @@
 #define AppName "DATA BACKUPS"
-#define AppVersion "1.30.0"
+#define AppVersion "1.31.0"
 #define AppExeName "JPOS_Data_Backup.exe"
 
 [Setup]
@@ -38,3 +38,44 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Tasks: deskto
 
 [Run]
 Filename: "{app}\{#AppExeName}"; Description: "Launch {#AppName}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+function OpenEvent(dwDesiredAccess: Cardinal; bInheritHandle: LongBool; lpName: String): THandle;
+  external 'OpenEventW@kernel32.dll stdcall uninstallonly';
+function SignalEvent(hEvent: THandle): LongBool;
+  external 'SetEvent@kernel32.dll stdcall uninstallonly';
+function CloseEventHandle(hObject: THandle): LongBool;
+  external 'CloseHandle@kernel32.dll stdcall uninstallonly';
+
+function CloseBackgroundForUninstall: Boolean;
+var
+  EventHandle: THandle;
+  Attempt: Integer;
+begin
+  Result := True;
+  while CheckForMutexes('Local\JPOSDataBackup.Instance') do begin
+    EventHandle := OpenEvent($0002, False, 'Local\JPOSDataBackup.Uninstall');
+    if EventHandle <> 0 then begin
+      SignalEvent(EventHandle);
+      CloseEventHandle(EventHandle);
+    end;
+    for Attempt := 1 to 30 do begin
+      Sleep(200);
+      if not CheckForMutexes('Local\JPOSDataBackup.Instance') then
+        Exit;
+    end;
+    if UninstallSilent then begin
+      Result := False;
+      Exit;
+    end;
+    if MsgBox('DATA BACKUPS is still running. If a backup or update is in progress, wait for it to finish. Otherwise choose Exit DATA BACKUPS from its notification icon. Then click Retry.', mbInformation, MB_RETRYCANCEL) <> IDRETRY then begin
+      Result := False;
+      Exit;
+    end;
+  end;
+end;
+
+function InitializeUninstall: Boolean;
+begin
+  Result := CloseBackgroundForUninstall;
+end;

@@ -214,6 +214,22 @@ class BackupValidationTests(unittest.TestCase):
         ui.tray.stop.assert_called_once()
         ui.root.destroy.assert_called_once()
 
+    def test_uninstall_closes_idle_app_but_waits_for_backup(self):
+        ui = app.BackupApp.__new__(app.BackupApp)
+        ui._shutdown = Mock()
+        ui._restore_window = Mock()
+        ui.status = Mock()
+        ui.updating = False
+        ui.busy = False
+        ui._close_for_uninstall()
+        ui._shutdown.assert_called_once_with()
+        ui._shutdown.reset_mock()
+        ui.busy = True
+        ui._close_for_uninstall()
+        ui._shutdown.assert_not_called()
+        ui._restore_window.assert_called_once_with()
+        ui.status.set.assert_called_once()
+
     def test_existing_enabled_schedule_stays_daily(self):
         with tempfile.TemporaryDirectory() as directory:
             config_file = Path(directory) / 'config.json'

@@ -26,7 +26,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from tkinter import messagebox, simpledialog, ttk
 
-APP_VERSION = "1.30.0"
+APP_VERSION = "1.31.0"
 DEFAULT_UPDATE_URL = "https://api.github.com/repos/Renld64/JPOS-Updates/releases/latest"
 
 APP_DATA = Path(os.getenv("APPDATA", str(Path.home()))) / "JPOSDataBackup"
@@ -967,7 +967,7 @@ class BackupApp:
         controls = ttk.Frame(frame)
         controls.pack(fill="x")
         steps = [
-            (f"What's new in {APP_VERSION}", "The installed app version is now displayed at the bottom of the window."),
+            (f"What's new in {APP_VERSION}", "Uninstall now closes the background application and removes its startup entry while keeping backups and settings."),
             ("1. Choose your sources", "Use + File, + Folder, or Enter path under Backup sources to choose what to copy."),
             ("2. Choose a destination", "Add a destination folder or enable USB backup. You can enter a path manually."),
             ("3. Choose file dates", "The file modification date controls filter which files are copied. Leave the filter off to include all dates, or choose automatic or manual dates."),
@@ -1437,6 +1437,13 @@ class BackupApp:
             return
         self._shutdown()
 
+    def _close_for_uninstall(self):
+        if self.busy or self.updating:
+            self._restore_window()
+            self.status.set("Wait for the current backup or update to finish before uninstalling.")
+            return
+        self._shutdown()
+
     def _close(self):
         if getattr(self, "tray", None):
             self.root.withdraw()
@@ -1466,6 +1473,11 @@ class SingleInstance:
         if not self.event:
             kernel.CloseHandle(self.mutex)
             raise ctypes.WinError(ctypes.get_last_error())
+        self.uninstall_event = kernel.CreateEventW(None, False, False, "Local\\JPOSDataBackup.Uninstall")
+        if not self.uninstall_event:
+            kernel.CloseHandle(self.event)
+            kernel.CloseHandle(self.mutex)
+            raise ctypes.WinError(ctypes.get_last_error())
         self.stopping = threading.Event()
 
     def activate_existing(self):
@@ -1474,7 +1486,12 @@ class SingleInstance:
     def listen(self, app):
         def worker():
             while not self.stopping.is_set():
-                if self.kernel.WaitForSingleObject(self.event, 500) == 0 and not self.stopping.is_set():
+                if self.kernel.WaitForSingleObject(self.uninstall_event, 0) == 0:
+                    try:
+                        app.root.after(0, app._close_for_uninstall)
+                    except (RuntimeError, tk.TclError):
+                        break
+                if self.kernel.WaitForSingleObject(self.event, 250) == 0 and not self.stopping.is_set():
                     try:
                         app.root.after(0, app._restore_window)
                     except (RuntimeError, tk.TclError):
