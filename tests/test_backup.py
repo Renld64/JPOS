@@ -1,4 +1,6 @@
 import tempfile
+import hashlib
+import io
 import os
 from datetime import datetime
 import unittest
@@ -10,6 +12,37 @@ import app
 
 
 class BackupValidationTests(unittest.TestCase):
+    def test_update_download_reports_progress_and_verifies_integrity(self):
+        content = b"update payload" * 30000
+        class Response(io.BytesIO):
+            headers = {"Content-Length": str(len(content))}
+            def geturl(self):
+                return "https://example.com/update.exe"
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "update.exe"
+            events = []
+            with patch.object(app.urllib.request, "urlopen", return_value=Response(content)):
+                app.download_update("https://example.com/update.exe", destination, hashlib.sha256(content).hexdigest(), lambda *args: events.append(args))
+            self.assertEqual(destination.read_bytes(), content)
+            self.assertEqual(events[0], (0, len(content), "downloading"))
+            self.assertEqual(events[-1], (len(content), len(content), "verifying"))
+            destination.write_bytes(b"original")
+            with patch.object(app.urllib.request, "urlopen", return_value=Response(content)):
+                with self.assertRaises(ValueError):
+                    app.download_update("https://example.com/update.exe", destination, "0" * 64)
+            self.assertEqual(destination.read_bytes(), b"original")
+
+    def test_update_download_unknown_size(self):
+        class Response(io.BytesIO):
+            headers = {}
+            def geturl(self):
+                return "https://example.com/update.exe"
+        with tempfile.TemporaryDirectory() as directory:
+            events = []
+            with patch.object(app.urllib.request, "urlopen", return_value=Response(b"abc")):
+                app.download_update("https://example.com/update.exe", Path(directory) / "update.exe", hashlib.sha256(b"abc").hexdigest(), lambda *args: events.append(args))
+            self.assertEqual(events[-1], (3, None, "verifying"))
+
     def test_times_convert_noon_midnight_and_legacy_settings(self):
         self.assertEqual(app.display_clock('00:05'), '12:05 AM')
         self.assertEqual(app.display_clock('12:05'), '12:05 PM')

@@ -4,7 +4,7 @@ A Windows backup app for selected files and folders. Existing users keep their s
 
 ## Getting started
 
-1. Install `JPOS_Data_Backup_Setup_1.24.0.exe` and open JPOS Data Backup. A What?s new screen and animated step-by-step tutorial open automatically the first time you run a newly installed or updated version. Use the **Tutorial** button to reopen it.
+1. Install `JPOS_Data_Backup_Setup_1.25.0.exe` and open JPOS Data Backup. A What?s new screen and animated step-by-step tutorial open automatically the first time you run a newly installed or updated version. Use the **Tutorial** button to reopen it.
 2. Add source files or folders with **+ File**, **+ Folder**, or **Enter path**. Remove sources you do not need.
 3. Add a destination folder with **Add destination** or **Enter path**. The parent folder must exist. Optional USB backup uses a folder on detected removable drives.
 4. Optionally enable the modification date filter. Automatic mode displays the earliest source modification time and the current local time; it includes files modified up to the current minute, including files changed after the scan. Turn automatic mode off to enter a narrower From and To range. Use local 12-hour times with AM or PM; the entire To minute is included. A manual range applies to manual and scheduled backups and creates a partial backup.
@@ -16,7 +16,7 @@ Settings and logs are stored in `%APPDATA%\JPOSDataBackup`. Uninstall removes th
 
 ## Updates
 
-Use **Check for updates** to download and install verified releases from `Renld64/JPOS-Updates` inside the app. Keep backups idle while updating. The source is maintained in `Renld64/JPOS`.
+Use **Check for updates** to download and install verified releases from `Renld64/JPOS-Updates` inside the app. A popup shows download progress and verification before the app restarts. Keep backups idle while updating. The source is maintained in `Renld64/JPOS`.
 
 ## Build on Windows
 

@@ -26,7 +26,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from tkinter import messagebox, simpledialog, ttk
 
-APP_VERSION = "1.24.0"
+APP_VERSION = "1.25.0"
 DEFAULT_UPDATE_URL = "https://api.github.com/repos/Renld64/JPOS-Updates/releases/latest"
 
 APP_DATA = Path(os.getenv("APPDATA", str(Path.home()))) / "JPOSDataBackup"
@@ -378,7 +378,7 @@ def check_update(url):
     return version, download_url, newer, digest[7:]
 
 
-def download_update(url, destination, expected_digest):
+def download_update(url, destination, expected_digest, progress=None):
     request = urllib.request.Request(url, headers={"User-Agent": "JPOS-Data-Backup/" + APP_VERSION})
     fd, temp_name = tempfile.mkstemp(prefix="jpos-update-", suffix=".download", dir=str(Path(destination).parent))
     temp = Path(temp_name)
@@ -387,13 +387,25 @@ def download_update(url, destination, expected_digest):
         with os.fdopen(fd, "wb") as output, urllib.request.urlopen(request, timeout=30) as response:
             if urllib.parse.urlsplit(response.geturl()).scheme.lower() != "https":
                 raise ValueError("The download redirected to an insecure connection.")
+            try:
+                size = int(response.headers.get("Content-Length", ""))
+                if size <= 0:
+                    size = None
+            except (ValueError, TypeError):
+                size = None
             total = 0
-            while chunk := response.read(1024 * 1024):
+            if progress:
+                progress(total, size, "downloading")
+            while chunk := response.read(256 * 1024):
                 total += len(chunk)
                 if total > 200 * 1024 * 1024:
                     raise ValueError("The update download is too large.")
                 digest.update(chunk)
                 output.write(chunk)
+                if progress:
+                    progress(total, size, "downloading")
+        if progress:
+            progress(total, size, "verifying")
         if digest.hexdigest() != expected_digest:
             raise ValueError("The downloaded update failed its integrity check.")
         os.replace(temp, destination)
@@ -1245,6 +1257,7 @@ class BackupApp:
                 destination = str(APP_DATA / f"update-{result[0]}.exe")
                 self.update_btn.configure(state="disabled")
                 self.status.set("Downloading update...")
+                self._show_download_popup(result[0])
                 threading.Thread(target=self._download_worker, args=(result[1], destination, result[3]), daemon=True).start()
             else:
                 self.updating = False
@@ -1254,9 +1267,56 @@ class BackupApp:
             self.backup_btn.configure(state="normal")
             messagebox.showinfo("No update available", f"You have version {APP_VERSION}. Latest version: {result[0]}.", parent=self.root)
 
+    def _show_download_popup(self, version):
+        popup = self.download_popup = tk.Toplevel(self.root)
+        popup.title("Downloading update")
+        popup.transient(self.root)
+        popup.resizable(False, False)
+        popup.protocol("WM_DELETE_WINDOW", lambda: None)
+        frame = ttk.Frame(popup, padding=20)
+        frame.pack(fill="both", expand=True)
+        ttk.Label(frame, text=f"Downloading JPOS {version}", font=("Segoe UI", 13, "bold")).pack(anchor="w")
+        self.download_text = tk.StringVar(value="Connecting to the update server...")
+        ttk.Label(frame, textvariable=self.download_text, wraplength=390).pack(anchor="w", pady=(8, 10))
+        self.download_progress = ttk.Progressbar(frame, mode="indeterminate", length=380)
+        self.download_progress.pack(fill="x")
+        self.download_progress.start(80)
+        ttk.Label(frame, text="JPOS will restart after the download is verified.", wraplength=390).pack(anchor="w", pady=(10, 0))
+        popup.grab_set()
+        popup.update_idletasks()
+
+    def _set_download_progress(self, received, size, stage):
+        popup = getattr(self, "download_popup", None)
+        if not popup or not popup.winfo_exists():
+            return
+        if stage == "verifying":
+            self.download_progress.stop()
+            self.download_progress.configure(mode="indeterminate")
+            self.download_progress.start(80)
+            self.download_text.set("Download complete. Verifying the update...")
+        elif size:
+            self.download_progress.stop()
+            self.download_progress.configure(mode="determinate", maximum=size, value=min(received, size))
+            percent = min(100, int(received * 100 / size))
+            self.download_text.set(f"Downloading: {percent}% ({received / 1048576:.1f} of {size / 1048576:.1f} MB)")
+        else:
+            if str(self.download_progress.cget("mode")) != "indeterminate":
+                self.download_progress.configure(mode="indeterminate")
+                self.download_progress.start(80)
+            self.download_text.set(f"Downloading: {received / 1048576:.1f} MB received (total size unavailable)")
+
+    def _close_download_popup(self):
+        popup = getattr(self, "download_popup", None)
+        if popup and popup.winfo_exists():
+            self.download_progress.stop()
+            popup.destroy()
+        self.download_popup = None
+
     def _download_worker(self, url, destination, digest):
         try:
-            download_update(url, destination, digest)
+            def progress(received, size, stage):
+                self.root.after(0, lambda: self._set_download_progress(received, size, stage))
+            download_update(url, destination, digest, progress)
             self.root.after(0, lambda: self._finish_download(destination, None))
         except Exception as exc:
             logging.exception("Update download failed")
@@ -1266,14 +1326,18 @@ class BackupApp:
     def _finish_download(self, destination, error):
         self.update_btn.configure(state="normal")
         if error:
+            self._close_download_popup()
             self.updating = False
             self.backup_btn.configure(state="normal")
             self.status.set("Update download failed.")
             messagebox.showerror("Update download failed", error, parent=self.root)
         else:
             try:
+                self.download_text.set("Verified. Starting the installer and restarting JPOS...")
+                self.root.update_idletasks()
                 launch_update_installer(destination)
             except OSError as exc:
+                self._close_download_popup()
                 self.updating = False
                 self.backup_btn.configure(state="normal")
                 messagebox.showerror("Update failed", str(exc), parent=self.root)
