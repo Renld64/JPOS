@@ -323,6 +323,39 @@ class BackupValidationTests(unittest.TestCase):
                 finally:
                     root.destroy()
 
+    def test_controls_lock_during_backup_and_restore_exact_states(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "source.txt"
+            source.write_text("content")
+            destination = Path(directory) / "destination"
+            destination.mkdir()
+            config = dict(app.DEFAULTS, sources=[str(source)], destinations=[str(destination)], auto_usb=False, schedule_enabled=True, schedule_frequency="Hourly")
+            with patch.object(app, "load_config", return_value=config), patch.object(app, "save_config"), patch.object(app.threading, "Thread"), patch.object(app.messagebox, "showinfo"):
+                root = tk.Tk()
+                try:
+                    ui = app.BackupApp(root)
+                    ui.find_network_btn.configure(state="disabled")
+                    ui._start_backup()
+                    self.assertTrue(ui.busy)
+                    states = dict(ui._busy_control_states)
+                    self.assertGreater(len(states), 10)
+                    for widget in states:
+                        self.assertEqual(str(widget.cget("state")), "disabled")
+                    self.assertEqual(str(ui.stop_schedule_btn.cget("state")), "normal")
+                    ui._finish_network_search([])
+                    self.assertEqual(str(ui.find_network_btn.cget("state")), "disabled")
+                    states[ui.find_network_btn] = "normal"
+                    ui.stop_schedule_btn.invoke()
+                    self.assertFalse(ui.config["schedule_enabled"])
+                    self.assertTrue(ui.busy)
+                    ui._finish_backup(["test"], scheduled=True)
+                    for widget, state in states.items():
+                        self.assertEqual(str(widget.cget("state")), state)
+                    self.assertFalse(ui._busy_control_states)
+                    self.assertFalse(ui.backup_progress.running)
+                finally:
+                    root.destroy()
+
     def test_invalid_inputs_do_not_start_copy(self):
         root = tk.Tk()
         try:

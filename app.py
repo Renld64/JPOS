@@ -26,7 +26,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from tkinter import messagebox, simpledialog, ttk
 
-APP_VERSION = "1.28.0"
+APP_VERSION = "1.29.0"
 DEFAULT_UPDATE_URL = "https://api.github.com/repos/Renld64/JPOS-Updates/releases/latest"
 
 APP_DATA = Path(os.getenv("APPDATA", str(Path.home()))) / "JPOSDataBackup"
@@ -612,6 +612,7 @@ class BackupApp:
         self.root.iconbitmap(str(Path(__file__).resolve().parent / "assets" / "windows_app.ico"))
         self.config = load_config()
         self.busy = False
+        self._busy_control_states = {}
         self.updating = False
         self.schedule_animation_frame = 0
         self._hourly_armed_slot = datetime.now().strftime("%Y-%m-%d %H")
@@ -658,6 +659,10 @@ class BackupApp:
         self.check_on = tk.PhotoImage(file=str(assets / "check_on.png"))
         style.element_create("GreenCheck.indicator", "image", self.check_off, ("selected", self.check_on), sticky="w")
         style.layout("Card.TCheckbutton", [("Checkbutton.padding", {"sticky": "nswe", "children": [("GreenCheck.indicator", {"side": "left", "sticky": ""}), ("Checkbutton.focus", {"side": "left", "sticky": "w", "children": [("Checkbutton.label", {"sticky": "nswe"})]})]})])
+        style.configure("Start.TButton", background=accent, foreground="white", padding=(12, 5))
+        style.map("Start.TButton", background=[("disabled", "#94a3b8"), ("active", "#117461")], foreground=[("disabled", "white")])
+        style.configure("Stop.TButton", background="#c74747", foreground="white", padding=(12, 5))
+        style.map("Stop.TButton", background=[("disabled", "#b3b8bd"), ("active", "#a73636")], foreground=[("disabled", "white")])
         style.configure("Card.TCheckbutton", background=card, foreground=ink, font=("Segoe UI", 10))
         style.map("Card.TCheckbutton", background=[("active", card)])
         style.configure("TEntry", padding=5, fieldbackground="#f6f8fc", bordercolor="#d7e0ed")
@@ -765,9 +770,9 @@ class BackupApp:
         ttk.Button(schedule_actions, text="Set hours", command=self._configure_schedule_window).pack(side="left", padx=(5, 0))
         start_row = ttk.Frame(right, style="Card.TFrame")
         start_row.pack(fill="x", pady=(4, 0))
-        self.start_schedule_btn = ttk.Button(start_row, text="Start schedule", command=self._start_schedule)
+        self.start_schedule_btn = ttk.Button(start_row, text="Start schedule", style="Start.TButton", command=self._start_schedule)
         self.start_schedule_btn.pack(side="left")
-        self.stop_schedule_btn = ttk.Button(start_row, text="Stop schedule", command=self._stop_schedule)
+        self.stop_schedule_btn = ttk.Button(start_row, text="Stop schedule", style="Stop.TButton", command=self._stop_schedule)
         self.stop_schedule_btn.pack(side="left", padx=(5, 0))
         self.backup_progress = SpiralIndicator(start_row)
         self.backup_progress.pack(side="left", padx=(8, 0))
@@ -958,7 +963,7 @@ class BackupApp:
         controls = ttk.Frame(frame)
         controls.pack(fill="x")
         steps = [
-            (f"What's new in {APP_VERSION}", "The app is now called DATA BACKUPS. Your existing settings, backup destinations, and update connection are retained."),
+            (f"What's new in {APP_VERSION}", "Start schedule is green and Stop schedule is red. Editing and action controls are locked while a backup is copying, then restored when it finishes."),
             ("1. Choose your sources", "Use + File, + Folder, or Enter path under Backup sources to choose what to copy."),
             ("2. Choose a destination", "Add a destination folder or enable USB backup. You can enter a path manually."),
             ("3. Choose file dates", "The file modification date controls filter which files are copied. Leave the filter off to include all dates, or choose automatic or manual dates."),
@@ -1024,7 +1029,10 @@ class BackupApp:
 
     def _finish_network_search(self, paths):
         self.network_searching = False
-        self.find_network_btn.configure(state="normal")
+        if self.busy:
+            self._busy_control_states[self.find_network_btn] = "normal"
+        else:
+            self.find_network_btn.configure(state="normal")
         self.network_paths.configure(values=paths)
         if paths:
             if not self.network_var.get().strip():
@@ -1157,6 +1165,32 @@ class BackupApp:
         else:
             self.status.set("Automatic backup schedule stopped.")
 
+    def _set_backup_controls_locked(self, locked):
+        if locked:
+            self._busy_control_states = {}
+            control_types = (ttk.Button, ttk.Checkbutton, ttk.Radiobutton, ttk.Entry,
+                             tk.Button, tk.Checkbutton, tk.Radiobutton, tk.Entry, tk.Listbox, tk.Text, tk.Spinbox)
+
+            def visit(parent):
+                for widget in parent.winfo_children():
+                    if isinstance(widget, control_types) and widget is not self.stop_schedule_btn:
+                        try:
+                            self._busy_control_states[widget] = str(widget.cget("state"))
+                            widget.configure(state="disabled")
+                        except tk.TclError:
+                            pass
+                    visit(widget)
+
+            visit(self.root)
+        else:
+            for widget, state in self._busy_control_states.items():
+                try:
+                    if widget.winfo_exists():
+                        widget.configure(state=state)
+                except tk.TclError:
+                    pass
+            self._busy_control_states = {}
+
     def _start_backup(self, hourly_slot=None, scheduled=False):
         if self.busy or self.updating:
             return
@@ -1191,11 +1225,9 @@ class BackupApp:
             self.config["last_daily_slot"] = datetime.now().date().isoformat()
             save_config(self.config)
         self.busy = True
+        self._set_backup_controls_locked(True)
         self._refresh_schedule_status()
-        self.backup_btn.configure(state="disabled")
-        self.schedule_backup_btn.configure(state="disabled")
-        self.start_schedule_btn.configure(state="disabled")
-        self.status.set("Backup running...")
+        self.status.set("Backup running... Controls are locked until it finishes.")
         threading.Thread(target=self._backup_worker, args=(unique, parse_filter(self.config), sources, scheduled), daemon=True).start()
 
     def _backup_worker(self, targets, modified_range, sources, scheduled=False):
@@ -1213,10 +1245,8 @@ class BackupApp:
 
     def _finish_backup(self, results, scheduled=False):
         self.busy = False
+        self._set_backup_controls_locked(False)
         self._refresh_schedule_status()
-        self.backup_btn.configure(state="normal")
-        self.schedule_backup_btn.configure(state="normal")
-        self.start_schedule_btn.configure(state="normal")
         summary = "Backup finished. " + " | ".join(results)
         self.status.set(summary)
         self.config["last_run_date"] = datetime.now().date().isoformat()
@@ -1384,7 +1414,8 @@ class BackupApp:
         self.root.deiconify()
         self.root.lift()
         self.root.focus_force()
-        self._show_version_tutorial()
+        if not self.busy and not self.updating:
+            self._show_version_tutorial()
 
     def _shutdown(self):
         tray = getattr(self, "tray", None)
@@ -1397,7 +1428,8 @@ class BackupApp:
         if self.updating:
             messagebox.showinfo("Update in progress", "Wait for the update check or download to finish.", parent=self.root)
             return
-        if self.busy and not messagebox.askyesno("Backup running", "A backup is running. Exit DATA BACKUPS anyway?", parent=self.root):
+        if self.busy:
+            messagebox.showinfo("Backup running", "Wait for the backup to finish before exiting.", parent=self.root)
             return
         self._shutdown()
 
