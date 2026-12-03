@@ -58,3 +58,5 @@
 - Version 1.21.0 replaces the schedule progress bar with a green rotating round-ended ring inspired by Loading UI's ring. It rotates while the saved schedule is monitored or files are copying, and is muted while idle. Status text distinguishes monitoring from copying; the ring does not indicate success. Fifteen tests and a real Tk animation and minimum-size visibility check passed.
 
 - Version 1.22.0 changes the green schedule loading indicator from a ring to an eight-dot animated spiral inspired by Loading UI. It animates during scheduled monitoring or copying and is muted when idle; status text describes activity. Fifteen tests and an actual Tk animation/minimum-window check passed.
+
+- Version 1.23.0 enlarges the spiral from 24 to 30 pixels, uses larger dots, and increases green contrast in active and idle states. Idle remains static; animation means monitoring or copying, not successful backup. Fifteen tests passed and the real Windows window was visually checked at normal and minimum sizes.

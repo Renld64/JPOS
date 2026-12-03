@@ -26,7 +26,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from tkinter import messagebox, simpledialog, ttk
 
-APP_VERSION = "1.22.0"
+APP_VERSION = "1.23.0"
 DEFAULT_UPDATE_URL = "https://api.github.com/repos/Renld64/JPOS-Updates/releases/latest"
 
 APP_DATA = Path(os.getenv("APPDATA", str(Path.home()))) / "JPOSDataBackup"
@@ -542,7 +542,7 @@ class SpiralIndicator(tk.Canvas):
     """Eight staggered green dots inspired by Loading UI's spiral."""
 
     def __init__(self, parent):
-        super().__init__(parent, width=24, height=24, bg="#f3fbf5", highlightthickness=0, borderwidth=0)
+        super().__init__(parent, width=30, height=30, bg="#f3fbf5", highlightthickness=0, borderwidth=0)
         self.running = False
         self.phase = 0
         self.timer = None
@@ -551,16 +551,16 @@ class SpiralIndicator(tk.Canvas):
     def _draw(self):
         self.delete("all")
         background = (243, 251, 245)
-        green = (24, 140, 119)
+        green = (8, 125, 84)
         for index in range(8):
             radians = 2 * math.pi * index / 8
-            x, y = 12 + 7.5 * math.cos(radians), 12 + 7.5 * math.sin(radians)
+            x, y = 15 + 9 * math.cos(radians), 15 + 9 * math.sin(radians)
             if self.running:
                 position = (self.phase / 30 - index / 8) % 1
-                strength = (1 - math.cos(2 * math.pi * position)) / 2
+                strength = 0.5 + 0.5 * (1 - math.cos(2 * math.pi * position)) / 2
             else:
-                strength = 0.25
-            radius = 0.6 + 1.65 * strength
+                strength = 0.7
+            radius = 1.4 + 1.65 * strength
             rgb = tuple(round(bg + (fg - bg) * strength) for bg, fg in zip(background, green))
             color = "#%02x%02x%02x" % rgb
             self.create_oval(x - radius, y - radius, x + radius, y + radius, fill=color, outline=color)
@@ -938,7 +938,7 @@ class BackupApp:
         controls = ttk.Frame(frame)
         controls.pack(fill="x")
         steps = [
-            (f"What's new in {APP_VERSION}", "A green spiral animates while JPOS monitors your backup schedule or copies files. The status tells you whether it is waiting or copying."),
+            (f"What's new in {APP_VERSION}", "The green backup schedule spiral is larger and easier to see. It animates while JPOS monitors your schedule or copies files. The status tells you whether it is waiting or copying."),
             ("1. Choose your sources", "Use + File, + Folder, or Enter path under Backup sources to choose what to copy."),
             ("2. Choose a destination", "Add a destination folder or enable USB backup. You can enter a path manually."),
             ("3. Choose file dates", "The file modification date controls filter which files are copied. Leave the filter off to include all dates, or choose automatic or manual dates."),
