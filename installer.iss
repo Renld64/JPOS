@@ -1,5 +1,5 @@
 #define AppName "JPOS Data Backup"
-#define AppVersion "1.19.0"
+#define AppVersion "1.20.0"
 #define AppExeName "JPOS_Data_Backup.exe"
 
 [Setup]
@@ -28,6 +28,9 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 [Files]
 Source: "dist\installed\JPOS_Data_Backup\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "setup_network_share.bat"; DestDir: "{app}"; Flags: ignoreversion
+
+[Registry]
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "JPOSDataBackup"; ValueData: """{app}\{#AppExeName}"" --background"; Flags: uninsdeletevalue
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExeName}"

@@ -134,6 +134,8 @@ class BackupValidationTests(unittest.TestCase):
 
     def test_tutorial_shows_once_per_version(self):
         ui = app.BackupApp.__new__(app.BackupApp)
+        ui.root = Mock()
+        ui.root.state.return_value = "normal"
         ui.config = {"tutorial_seen_version": "1.11.1", "sources": ["kept"]}
         ui._show_tutorial = Mock()
         with patch.object(app, "save_config") as save:
@@ -143,6 +145,20 @@ class BackupValidationTests(unittest.TestCase):
         save.assert_called_once_with(ui.config)
         self.assertEqual(ui.config["tutorial_seen_version"], app.APP_VERSION)
         self.assertEqual(ui.config["sources"], ["kept"])
+
+    def test_close_hides_window_and_exit_stops_tray(self):
+        ui = app.BackupApp.__new__(app.BackupApp)
+        ui.root = Mock()
+        ui.tray = Mock()
+        ui.busy = False
+        ui.updating = False
+        ui._restore_window = Mock()
+        ui._close()
+        ui.root.withdraw.assert_called_once()
+        ui.root.destroy.assert_not_called()
+        ui._exit_application()
+        ui.tray.stop.assert_called_once()
+        ui.root.destroy.assert_called_once()
 
     def test_existing_enabled_schedule_stays_daily(self):
         with tempfile.TemporaryDirectory() as directory:

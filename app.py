@@ -13,6 +13,7 @@ import re
 import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -24,7 +25,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from tkinter import messagebox, simpledialog, ttk
 
-APP_VERSION = "1.19.0"
+APP_VERSION = "1.20.0"
 DEFAULT_UPDATE_URL = "https://api.github.com/repos/Renld64/JPOS-Updates/releases/latest"
 
 APP_DATA = Path(os.getenv("APPDATA", str(Path.home()))) / "JPOSDataBackup"
@@ -883,12 +884,12 @@ class BackupApp:
         controls = ttk.Frame(frame)
         controls.pack(fill="x")
         steps = [
-            (f"What's new in {APP_VERSION}", "Schedule times now use 24-hour format. Hourly backups run once in each new hour while JPOS is open, even if a check was delayed."),
+            (f"What's new in {APP_VERSION}", "JPOS starts when you sign in to Windows and keeps running in the notification area when you close the window. Right-click its tray icon to reopen or exit."),
             ("1. Choose your sources", "Use + File, + Folder, or Enter path under Backup sources to choose what to copy."),
             ("2. Choose a destination", "Add a destination folder or enable USB backup. You can enter a path manually."),
             ("3. Choose file dates", "The file modification date controls filter which files are copied. Leave the filter off to include all dates, or choose automatic or manual dates."),
             ("4. Set an automatic schedule", "Enable automatic backup and choose Hourly or Daily. For Daily, enter a 24-hour time such as 21:30. Click Save schedule. Set hours can limit when automatic runs are allowed."),
-            ("5. Start or check a backup", "Back up now runs immediately. The schedule indicator pulses while monitoring and the bar moves while copying. Read the result below or open the log. Keep the app open and the PC awake for scheduled runs."),
+            ("5. Start or check a backup", "Back up now runs immediately. The schedule indicator pulses while monitoring and the bar moves while copying. Closing the window keeps JPOS running in the notification area. Keep Windows awake for scheduled runs."),
             ("6. Network and updates", "Find shared backups or enter a network path manually. Use Check for updates to install the latest release inside JPOS."),
         ]
         self.tutorial_step = 0
@@ -921,6 +922,8 @@ class BackupApp:
         render()
 
     def _show_version_tutorial(self):
+        if self.root.state() == "withdrawn":
+            return
         if self.config.get("tutorial_seen_version") == APP_VERSION:
             return
         self._show_tutorial()
@@ -1061,7 +1064,11 @@ class BackupApp:
         try:
             sources = validate_backup_paths(self.config["sources"], unique)
         except (ValueError, OSError) as exc:
-            messagebox.showerror("Backup requirements not met", str(exc), parent=self.root)
+            if scheduled:
+                logging.error("Scheduled backup requirements not met: %s", exc)
+                self.status.set(f"Scheduled backup could not start: {exc}")
+            else:
+                messagebox.showerror("Backup requirements not met", str(exc), parent=self.root)
             return
 
         if hourly_slot:
@@ -1189,26 +1196,121 @@ class BackupApp:
                 self.backup_btn.configure(state="normal")
                 messagebox.showerror("Update failed", str(exc), parent=self.root)
                 return
-            self.root.destroy()
+            self._shutdown()
 
-    def _close(self):
+    def _install_tray(self):
+        import pystray
+        from PIL import Image
+
+        def show(icon, item):
+            self.root.after(0, self._restore_window)
+
+        def quit_app(icon, item):
+            self.root.after(0, self._exit_application)
+
+        image = Image.open(Path(__file__).resolve().parent / "assets" / "windows_app.ico")
+        self.tray = pystray.Icon("JPOSDataBackup", image, "JPOS Data Backup",
+                                 pystray.Menu(pystray.MenuItem("Open JPOS", show, default=True),
+                                              pystray.MenuItem("Exit JPOS", quit_app)))
+        self.tray.run_detached()
+
+    def _restore_window(self):
+        self.root.deiconify()
+        self.root.lift()
+        self.root.focus_force()
+        self._show_version_tutorial()
+
+    def _shutdown(self):
+        tray = getattr(self, "tray", None)
+        if tray:
+            tray.stop()
+        self.root.destroy()
+
+    def _exit_application(self):
+        self._restore_window()
         if self.updating:
             messagebox.showinfo("Update in progress", "Wait for the update check or download to finish.", parent=self.root)
             return
-        if self.busy and not messagebox.askyesno("Backup running", "A backup is running. Close anyway?"):
+        if self.busy and not messagebox.askyesno("Backup running", "A backup is running. Exit JPOS anyway?", parent=self.root):
             return
-        self.root.destroy()
+        self._shutdown()
+
+    def _close(self):
+        if getattr(self, "tray", None):
+            self.root.withdraw()
+        else:
+            # Keep the scheduler accessible if the notification area cannot be initialized.
+            self.root.iconify()
+
+
+class SingleInstance:
+    """Wake the existing per-user Windows instance instead of starting another scheduler."""
+
+    def __init__(self):
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.CreateMutexW.argtypes = (ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p)
+        kernel.CreateMutexW.restype = ctypes.c_void_p
+        kernel.CreateEventW.argtypes = (ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_wchar_p)
+        kernel.CreateEventW.restype = ctypes.c_void_p
+        kernel.SetEvent.argtypes = (ctypes.c_void_p,)
+        kernel.WaitForSingleObject.argtypes = (ctypes.c_void_p, ctypes.c_ulong)
+        kernel.CloseHandle.argtypes = (ctypes.c_void_p,)
+        self.kernel = kernel
+        self.mutex = kernel.CreateMutexW(None, False, "Local\\JPOSDataBackup.Instance")
+        if not self.mutex:
+            raise ctypes.WinError(ctypes.get_last_error())
+        self.already_running = ctypes.get_last_error() == 183
+        self.event = kernel.CreateEventW(None, False, False, "Local\\JPOSDataBackup.ShowWindow")
+        if not self.event:
+            kernel.CloseHandle(self.mutex)
+            raise ctypes.WinError(ctypes.get_last_error())
+        self.stopping = threading.Event()
+
+    def activate_existing(self):
+        self.kernel.SetEvent(self.event)
+
+    def listen(self, app):
+        def worker():
+            while not self.stopping.is_set():
+                if self.kernel.WaitForSingleObject(self.event, 500) == 0 and not self.stopping.is_set():
+                    try:
+                        app.root.after(0, app._restore_window)
+                    except (RuntimeError, tk.TclError):
+                        break
+        threading.Thread(target=worker, daemon=True).start()
+
+    def close(self):
+        self.stopping.set()
+        self.kernel.SetEvent(self.event)
+        # The process closes the handles after its listener thread exits.
 
 
 if __name__ == "__main__":
-    # filedialog is imported here to keep the UI imports together.
     from tkinter import filedialog
     tk.filedialog = filedialog
     tk.simpledialog = simpledialog
+    instance = SingleInstance()
+    if instance.already_running:
+        instance.activate_existing()
+        instance.close()
+        sys.exit(0)
     root = tk.Tk()
     try:
         ttk.Style().theme_use("vista")
     except tk.TclError:
         pass
-    BackupApp(root)
-    root.mainloop()
+    app = BackupApp(root)
+    try:
+        app._install_tray()
+    except Exception:
+        logging.exception("Could not initialize the notification area icon")
+        if "--background" in sys.argv:
+            messagebox.showwarning("JPOS notification area", "The notification icon could not start. JPOS will remain open so you can access it.", parent=root)
+    else:
+        if "--background" in sys.argv:
+            root.withdraw()
+    instance.listen(app)
+    try:
+        root.mainloop()
+    finally:
+        instance.close()
