@@ -492,6 +492,28 @@ class BackupValidationTests(unittest.TestCase):
         self.assertEqual(ui.config["date_window_job"]["status"], "missed")
         ui._start_backup.assert_not_called()
 
+    def test_supporting_settings_autosave_without_starting_schedule(self):
+        config = dict(app.DEFAULTS, schedule_enabled=False, schedule_frequency="Daily", schedule_time="20:00")
+        with patch.object(app, "load_config", return_value=config), patch.object(app, "save_config") as save, patch.object(app.threading, "Thread"):
+            root = tk.Tk()
+            try:
+                ui = app.BackupApp(root)
+                ui.auto_usb_var.set(False)
+                ui.usb_folder_var.set("MyBackups")
+                ui.network_var.set(r"\\server\share")
+                ui.config["sources"] = ["example"]
+                ui._refresh_sources()
+                ui._flush_auto_save()
+                saved = save.call_args.args[0]
+                self.assertFalse(saved["schedule_enabled"])
+                self.assertEqual(saved["schedule_time"], "20:00")
+                self.assertEqual(saved["sources"], ["example"])
+                self.assertFalse(saved["auto_usb"])
+                self.assertEqual(saved["usb_folder_name"], "MyBackups")
+                self.assertEqual(saved["network_access_path"], r"\\server\share")
+            finally:
+                root.destroy()
+
     def test_removed_date_controls_cancel_hidden_jobs_and_keep_schedule(self):
         config = dict(app.DEFAULTS, filter_enabled=True, schedule_enabled=True, date_window_job={"status": "waiting", "from": "2026-12-04 08:00 AM", "to": "2026-12-04 05:00 PM"})
         with patch.object(app, "load_config", return_value=config), patch.object(app, "save_config") as save, patch.object(app.threading, "Thread"):
@@ -637,7 +659,7 @@ class BackupValidationTests(unittest.TestCase):
                     ui.schedule_backup_btn.invoke()
                     thread_before = ui.busy
                     self.assertFalse(thread_before)
-                    ui.backup_btn.invoke()
+                    ui._start_backup()
                     self.assertTrue(ui.busy)
                     self.assertEqual(str(ui.schedule_backup_btn["state"]), "disabled")
                     root.after(200, root.quit)

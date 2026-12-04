@@ -92,3 +92,5 @@
 - Version 1.37.0 checks for updates on opening, separates Save schedule from Start schedule, and adds a separate From-To backup window that repeats at the chosen frequency to copy new or changed files. Setting the window disables the file modification filter; the normal schedule stays independent.
 
 - Version 1.38.0 removes the file-date section, disables hidden prior date filters and cancels date-window jobs, and renames schedule buttons without changing their behavior. The recurring schedule is preserved.
+
+- Version 1.39.0 removes the bottom Back up now and Save settings buttons and makes scheduled backup the main workflow. Sources, destinations, USB and network settings save automatically; schedule edits still require Save schedule and the renamed Back up now button to start.

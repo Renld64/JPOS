@@ -26,7 +26,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from tkinter import filedialog, ttk
 
-APP_VERSION = "1.38.0"
+APP_VERSION = "1.39.0"
 DEFAULT_UPDATE_URL = "https://api.github.com/repos/Renld64/JPOS-Updates/releases/latest"
 
 APP_DATA = Path(os.getenv("APPDATA", str(Path.home()))) / "JPOSDataBackup"
@@ -747,6 +747,10 @@ class BackupApp:
         self.filter_from_var.set(display_datetime(self.config["filter_from"]))
         self.filter_to_var.set(display_datetime(self.config["filter_to"]))
         self.network_var.set(self.config.get("network_access_path", ""))
+        self._auto_save_timer = None
+        self._auto_save_ready = True
+        for variable in (self.auto_usb_var, self.usb_folder_var, self.network_var):
+            variable.trace_add("write", lambda *_: self._queue_auto_save())
         self.auto_date_generation = 0
         self._update_date_mode()
         self._clock_tick()
@@ -797,7 +801,7 @@ class BackupApp:
         header_text = ttk.Frame(header)
         header_text.pack(side="left", fill="x", expand=True)
         ttk.Label(header_text, text="DATA BACKUPS", font=("Segoe UI", 23, "bold")).pack(anchor="w")
-        ttk.Label(header_text, text="Keep your essential data protected and accessible.", foreground=muted).pack(anchor="w")
+        ttk.Label(header_text, text="Protect your files with automatic scheduled backups.", foreground=muted).pack(anchor="w")
 
         footer = ttk.Frame(main)
         footer.pack(side="bottom", fill="x")
@@ -904,9 +908,8 @@ class BackupApp:
 
         actions = ttk.Frame(footer)
         actions.pack(fill="x", pady=(4, 8))
-        self.backup_btn = ttk.Button(actions, text="Back up now", style="Primary.TButton", command=self._start_backup)
-        self.backup_btn.pack(side="left")
-        ttk.Button(actions, text="Save settings", command=self._save_settings).pack(side="left", padx=(8, 0))
+        # The schedule button remains disabled while an update is running.
+        self.backup_btn = self.start_schedule_btn
         ttk.Button(actions, text="Open log", command=self._open_log).pack(side="left", padx=(8, 0))
         ttk.Button(actions, text="Tutorial", command=self._show_tutorial).pack(side="left", padx=(8, 0))
         self.update_btn = ttk.Button(actions, text="Check for updates", command=self._check_updates)
@@ -983,6 +986,8 @@ class BackupApp:
         self.root.after(500, self._animate_schedule_status)
 
     def _refresh_sources(self):
+        if getattr(self, "_auto_save_ready", False):
+            self._queue_auto_save()
         self.source_list.delete(0, tk.END)
         for item in self.config["sources"]:
             self.source_list.insert(tk.END, item)
@@ -1073,7 +1078,7 @@ class BackupApp:
             ("2. Choose a destination", "Add a destination folder or enable USB backup. You can enter a path manually."),
             ("3. Review your destinations", "Select a destination to see its one-time backup, or set a separate one-time date and time."),
             ("4. Set an automatic schedule", "Choose Hourly or Daily. For Daily, enter a 24-hour time such as 21:30. Click Back up now to activate the schedule. Use Stop backup to pause future runs. Set hours can limit when automatic runs are allowed."),
-            ("5. Start or check a backup", "Back up now runs immediately. The green spiral animates while monitoring or copying; the status says when files are being copied. Closing the window keeps DATA BACKUPS running in the notification area. Keep Windows awake for scheduled runs."),
+            ("5. Monitor your schedule", "The green spiral animates while monitoring or copying. The status shows when files are being copied. Closing the window keeps DATA BACKUPS running in the notification area. Keep Windows awake for scheduled runs."),
             ("6. Network and updates", "Find shared backups or enter a network path manually. Use Check for updates to install the latest release inside DATA BACKUPS."),
         ]
         self.tutorial_step = 0
@@ -1133,7 +1138,7 @@ class BackupApp:
         body = tk.Frame(popup, bg="white", padx=24, pady=18)
         body.pack(fill="both", expand=True)
         tk.Label(body, text="Here's what changed in this update:", bg="white", fg="#567d70", font=("Segoe UI", 10)).pack(anchor="w", pady=(0, 10))
-        for text in ("The date section is removed and the layout fits the window.", "Schedule buttons are renamed; their behavior stays the same."):
+        for text in ("Schedule controls are the main backup workflow.", "Source, destination, USB and network settings save automatically."):
             row = tk.Frame(body, bg="white")
             row.pack(fill="x", pady=5)
             tk.Label(row, text="\u2713", bg="white", fg="#188c77", font=("Segoe UI", 12, "bold")).pack(side="left", anchor="n", padx=(0, 10))
@@ -1204,6 +1209,8 @@ class BackupApp:
             messagebox.showerror("Cannot open network backup", f"Could not open {path}. Check the shared folder, connection, and access permissions.\n\n{exc}", parent=self.root)
 
     def _refresh_destinations(self):
+        if getattr(self, "_auto_save_ready", False):
+            self._queue_auto_save()
         self.dest_list.delete(0, tk.END)
         for item in self.config["destinations"]:
             self.dest_list.insert(tk.END, item)
@@ -1471,6 +1478,36 @@ class BackupApp:
             logging.exception("Could not check one-time backup window")
         finally:
             self.root.after(1000, self._date_window_tick)
+
+    def _queue_auto_save(self):
+        if not getattr(self, "_auto_save_ready", False):
+            return
+        if self._auto_save_timer is not None:
+            self.root.after_cancel(self._auto_save_timer)
+        self._auto_save_timer = self.root.after(500, self._save_supporting_settings)
+
+    def _save_supporting_settings(self):
+        self._auto_save_timer = None
+        folder = self.usb_folder_var.get().strip()
+        invalid_folder = not folder or folder in (".", "..") or any(ch in folder for ch in '<>:"/\\|?*')
+        if invalid_folder:
+            folder = self.config.get("usb_folder_name", "JPOS_Backup")
+        updated = {**self.config, "auto_usb": self.auto_usb_var.get(),
+                   "usb_folder_name": folder, "network_access_path": self.network_var.get().strip()}
+        try:
+            save_config(updated)
+        except OSError as exc:
+            logging.exception("Could not automatically save backup settings")
+            self.status.set(f"Could not save backup settings: {exc}")
+            return
+        self.config = updated
+        if invalid_folder:
+            self.status.set("Enter a valid USB backup folder name; the previous folder name is saved.")
+
+    def _flush_auto_save(self):
+        if getattr(self, "_auto_save_ready", False) and self._auto_save_timer is not None:
+            self.root.after_cancel(self._auto_save_timer)
+            self._save_supporting_settings()
 
     def _collect(self):
         return {
@@ -1842,6 +1879,7 @@ class BackupApp:
             self._show_version_tutorial()
 
     def _shutdown(self):
+        self._flush_auto_save()
         tray = getattr(self, "tray", None)
         if tray:
             tray.stop()
@@ -1867,6 +1905,7 @@ class BackupApp:
         self._shutdown()
 
     def _close(self):
+        self._flush_auto_save()
         if getattr(self, "tray", None):
             self.root.withdraw()
         else:
