@@ -127,6 +127,37 @@ class BackupValidationTests(unittest.TestCase):
         config.update(schedule_enabled=True, schedule_frequency='Daily')
         self.assertFalse(app.hourly_schedule_due(config, datetime(2026, 12, 2, 21, 0)))
 
+    def test_one_time_destinations_wait_and_missed_time_is_not_replayed(self):
+        ui = app.BackupApp.__new__(app.BackupApp)
+        ui.config = {"destination_once": {
+            "early": {"at": "2026-12-04 08:29 PM", "status": "waiting"},
+            "current": {"at": "2026-12-04 08:30 PM", "status": "waiting"},
+            "later": {"at": "2026-12-04 08:31 PM", "status": "waiting"},
+        }}
+        ui.root = Mock()
+        ui.status = Mock()
+        ui.busy = False
+        ui.updating = False
+        ui._show_destination_once = Mock()
+        ui._start_destination_once = Mock()
+        class FixedDateTime(datetime):
+            @classmethod
+            def now(cls):
+                return cls(2026, 12, 4, 20, 30, 10)
+        with patch.object(app, "datetime", FixedDateTime), patch.object(app, "save_config"):
+            ui._destination_once_tick()
+        self.assertEqual(ui.config["destination_once"]["early"]["status"], "missed")
+        ui._start_destination_once.assert_called_once_with("current", ui.config["destination_once"]["current"])
+        self.assertEqual(ui.config["destination_once"]["later"]["status"], "waiting")
+
+    def test_flash_destination_folder_created_without_copying(self):
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "backups"
+            with patch.object(app, "get_removable_drives", return_value=[directory]):
+                app.prepare_removable_destination(destination)
+            self.assertTrue(destination.is_dir())
+            self.assertEqual(list(destination.iterdir()), [])
+
     def test_daily_time_ignores_manual_backup_and_runs_once(self):
         config = {"schedule_enabled": True, "schedule_frequency": "Daily", "schedule_time": "08:30 PM", "last_run_date": "2026-12-03", "last_daily_slot": ""}
         self.assertFalse(app.daily_schedule_due(config, datetime(2026, 12, 3, 20, 29)))

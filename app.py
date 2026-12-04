@@ -26,7 +26,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from tkinter import filedialog, ttk
 
-APP_VERSION = "1.33.0"
+APP_VERSION = "1.34.0"
 DEFAULT_UPDATE_URL = "https://api.github.com/repos/Renld64/JPOS-Updates/releases/latest"
 
 APP_DATA = Path(os.getenv("APPDATA", str(Path.home()))) / "JPOSDataBackup"
@@ -46,6 +46,7 @@ logging.basicConfig(
 DEFAULTS = {
     "sources": [r"D:\data", r"D:\data.bak"],
     "destinations": [r"E:\JPOS_Backup"],
+    "destination_once": {},
     "auto_usb": True,
     "usb_folder_name": "JPOS_Backup",
     "schedule_enabled": False,
@@ -532,6 +533,14 @@ def get_removable_drives():
     return drives
 
 
+def prepare_removable_destination(target):
+    """Create a selected removable-drive folder without copying any files."""
+    target_path = Path(target).resolve()
+    roots = [Path(drive).resolve() for drive in get_removable_drives()]
+    if any(target_path == root or root in target_path.parents for root in roots):
+        target_path.mkdir(parents=True, exist_ok=True)
+
+
 def validate_backup_paths(sources, targets):
     if not sources:
         raise ValueError("Add at least one source file or folder.")
@@ -703,6 +712,9 @@ class BackupApp:
         self.app_icon = tk.PhotoImage(file=str(Path(__file__).resolve().parent / "assets" / "jpos_icon.png"))
         self.root.iconbitmap(str(Path(__file__).resolve().parent / "assets" / "windows_app.ico"))
         self.config = load_config()
+        for job in self.config.get("destination_once", {}).values():
+            if job.get("status") == "running":
+                job["status"] = "interrupted"
         self.busy = False
         self._busy_control_states = {}
         self.updating = False
@@ -728,6 +740,7 @@ class BackupApp:
         self._animate_schedule_status()
         self.root.after(1000, self._show_version_tutorial)
         self.root.after(15000, self._scheduler_tick)
+        self.root.after(1000, self._destination_once_tick)
         self.root.after(500, self._find_network_backups)
         self.root.protocol("WM_DELETE_WINDOW", self._close)
 
@@ -804,6 +817,13 @@ class BackupApp:
         ttk.Button(buttons, text="+ Add destination", command=self._add_destination).pack(side="left")
         ttk.Button(buttons, text="Remove selected", command=self._remove_destinations).pack(side="left", padx=8)
         ttk.Button(buttons, text="Enter path", command=self._add_destination_manual).pack(side="left")
+        once_actions = ttk.Frame(dest, style="Card.TFrame")
+        once_actions.pack(fill="x", pady=(5, 0))
+        ttk.Button(once_actions, text="Set one-time backup", command=self._set_destination_once).pack(side="left")
+        ttk.Button(once_actions, text="Cancel one-time backup", command=self._cancel_destination_once).pack(side="left", padx=(5, 0))
+        self.destination_once_status = tk.StringVar(value="Select a destination to see its one-time backup.")
+        ttk.Label(dest, textvariable=self.destination_once_status, style="Muted.TLabel", wraplength=460).pack(anchor="w")
+        self.dest_list.bind("<<ListboxSelect>>", lambda event: self._show_destination_once())
         ttk.Separator(dest).pack(fill="x", pady=6)
         ttk.Label(dest, text="File modification date", style="Heading.TLabel").pack(anchor="w")
         self.filter_var = tk.BooleanVar()
@@ -1124,7 +1144,7 @@ class BackupApp:
         body = tk.Frame(popup, bg="white", padx=24, pady=18)
         body.pack(fill="both", expand=True)
         tk.Label(body, text="Here's what changed in this update:", bg="white", fg="#567d70", font=("Segoe UI", 10)).pack(anchor="w", pady=(0, 10))
-        for text in ("Dialogs are centered and match the DATA BACKUPS green theme.", "Windows file and folder selection remains familiar and easy to use."):
+        for text in ("Set a separate one-time date and time for each backup destination.", "The existing hourly and daily backup schedule remains unchanged."):
             row = tk.Frame(body, bg="white")
             row.pack(fill="x", pady=5)
             tk.Label(row, text="\u2713", bg="white", fg="#188c77", font=("Segoe UI", 12, "bold")).pack(side="left", anchor="n", padx=(0, 10))
@@ -1205,10 +1225,168 @@ class BackupApp:
             self.config["destinations"].append(path)
             self._refresh_destinations()
 
+    def _selected_destination(self):
+        selected = self.dest_list.curselection()
+        if len(selected) != 1:
+            messagebox.showinfo("Select a destination", "Select one destination first.", parent=self.root)
+            return None
+        return self.config["destinations"][selected[0]]
+
+    def _show_destination_once(self):
+        selected = self.dest_list.curselection()
+        if len(selected) != 1:
+            self.destination_once_status.set("Select a destination to see its one-time backup.")
+            return
+        target = self.config["destinations"][selected[0]]
+        job = self.config.get("destination_once", {}).get(target)
+        self.destination_once_status.set(
+            f"One-time: {job['at']} ({job['status']})" if job else "No one-time backup for this destination.")
+
+    def _set_destination_once(self):
+        target = self._selected_destination()
+        if target is None:
+            return
+        try:
+            validate_backup_paths(self.config["sources"], [target])
+        except (ValueError, OSError) as exc:
+            messagebox.showerror("Backup requirements not met", str(exc), parent=self.root)
+            return
+        dialog = tk.Toplevel(self.root)
+        dialog.withdraw()
+        dialog.title("One-time destination backup")
+        dialog.transient(self.root)
+        dialog.resizable(False, False)
+        frame = ttk.Frame(dialog, padding=18)
+        frame.pack(fill="both", expand=True)
+        ttk.Label(frame, text="One-time backup", font=("Segoe UI", 13, "bold")).pack(anchor="w")
+        ttk.Label(frame, text=f"Destination: {target}", wraplength=440).pack(anchor="w", pady=(8, 4))
+        ttk.Label(frame, text="Choose a future date and local time. The app must be running and Windows awake.", wraplength=440).pack(anchor="w", pady=(0, 8))
+        when = tk.StringVar(value=(datetime.now() + timedelta(minutes=1)).strftime("%Y-%m-%d %I:%M %p"))
+        row = ttk.Frame(frame)
+        row.pack(fill="x")
+        ttk.Entry(row, textvariable=when, width=23).pack(side="left")
+        def choose():
+            picker = DateTimePicker(dialog, when)
+            dialog.wait_window(picker)
+            if dialog.winfo_exists():
+                dialog.grab_set()
+        ttk.Button(row, text="Choose date & time", command=choose).pack(side="left", padx=(8, 0))
+        controls = ttk.Frame(frame)
+        controls.pack(fill="x", pady=(12, 0))
+        def save():
+            try:
+                chosen = datetime.strptime(when.get().strip(), "%Y-%m-%d %I:%M %p")
+                if chosen <= datetime.now():
+                    raise ValueError
+            except ValueError:
+                messagebox.showerror("Invalid backup time", "Enter a future local date and time in YYYY-MM-DD hh:mm AM/PM format.", parent=dialog)
+                return
+            try:
+                prepare_removable_destination(target)
+            except OSError as exc:
+                messagebox.showerror("Could not create flash-drive folder", str(exc), parent=dialog)
+                return
+            jobs = dict(self.config.get("destination_once", {}))
+            jobs[target] = {"at": chosen.strftime("%Y-%m-%d %I:%M %p"), "status": "waiting"}
+            new_config = {**self.config, "destination_once": jobs}
+            try:
+                save_config(new_config)
+            except OSError as exc:
+                messagebox.showerror("Could not save backup", str(exc), parent=dialog)
+                return
+            self.config = new_config
+            self._show_destination_once()
+            self.status.set(f"One-time backup waiting for {jobs[target]['at']}: {target}")
+            dialog.destroy()
+        ttk.Button(controls, text="Cancel", command=dialog.destroy).pack(side="right")
+        ttk.Button(controls, text="Set backup time", style="Primary.TButton", command=save).pack(side="right", padx=(0, 8))
+        center_dialog(self.root, dialog)
+        dialog.deiconify()
+        dialog.grab_set()
+
+    def _cancel_destination_once(self):
+        target = self._selected_destination()
+        if target is None:
+            return
+        jobs = dict(self.config.get("destination_once", {}))
+        if target not in jobs:
+            return
+        del jobs[target]
+        new_config = {**self.config, "destination_once": jobs}
+        try:
+            save_config(new_config)
+        except OSError as exc:
+            messagebox.showerror("Could not cancel backup", str(exc), parent=self.root)
+            return
+        self.config = new_config
+        self._show_destination_once()
+        self.status.set(f"One-time backup cancelled: {target}")
+
+    def _destination_once_tick(self):
+        try:
+            now = datetime.now()
+            for target, job in list(self.config.get("destination_once", {}).items()):
+                if job.get("status") != "waiting":
+                    continue
+                try:
+                    when = datetime.strptime(job["at"], "%Y-%m-%d %I:%M %p")
+                except (KeyError, ValueError, TypeError):
+                    continue
+                if now < when:
+                    continue
+                if now >= when + timedelta(minutes=1):
+                    job["status"] = "missed"
+                    save_config(self.config)
+                    self.status.set(f"One-time backup missed; choose a new time: {target}")
+                    self._show_destination_once()
+                elif not self.busy and not self.updating:
+                    self._start_destination_once(target, job)
+                    break
+        except Exception:
+            logging.exception("Could not check one-time destination backups")
+        finally:
+            self.root.after(1000, self._destination_once_tick)
+
+    def _start_destination_once(self, target, job):
+        try:
+            sources = validate_backup_paths(self.config["sources"], [target])
+            modified_range = parse_filter(self.config)
+        except (ValueError, OSError) as exc:
+            job["status"] = "failed"
+            save_config(self.config)
+            self.status.set(f"One-time backup could not start: {exc}")
+            self._show_destination_once()
+            return
+        job["status"] = "running"
+        save_config(self.config)
+        self.busy = True
+        self._set_backup_controls_locked(True)
+        self._refresh_schedule_status()
+        self._show_destination_once()
+        self.status.set(f"One-time backup running: {target}")
+        def worker():
+            try:
+                copied, skipped, errors, filtered = copy_sources_to_target(target, modified_range, sources)
+                result = f"{target}: {copied} copied, {skipped} unchanged, {filtered} outside date range, {errors} errors"
+                outcome = "failed" if errors else "completed"
+                logging.info("One-time backup to %s: %s", target, result)
+            except Exception as exc:
+                logging.exception("One-time backup failed: %s", target)
+                result, outcome = f"{target}: FAILED ({exc})", "failed"
+            self.root.after(0, lambda: finish(result, outcome))
+        def finish(result, outcome):
+            job["status"] = outcome
+            self._finish_backup([result], scheduled=True)
+            self._show_destination_once()
+        threading.Thread(target=worker, daemon=True).start()
+
     def _remove_destinations(self):
         for i in reversed(self.dest_list.curselection()):
+            target = self.config["destinations"][i]
+            self.config.get("destination_once", {}).pop(target, None)
             del self.config["destinations"][i]
         self._refresh_destinations()
+        self._show_destination_once()
 
     def _collect(self):
         return {

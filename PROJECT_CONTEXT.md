@@ -82,3 +82,5 @@
 - Version 1.32.0 also adds an animated startup splash for interactive opens (not background sign-in), a centered green What is new card inspired by the reference, and a walkthrough with Next, Back and Skip. The update download popup remains centered. Verified startup spinner, centered windows, tutorial navigation and 24 tests using Windows Tk; packaged launch was not repeated while the user's installed app was running.
 
 - Version 1.33.0 centers and themes app-owned alerts, confirmations, path prompts, date picker, schedule-hours dialog and walkthrough. Native Windows file and folder choosers use their system appearance.
+
+- Version 1.34.0 adds independent one-time dates per destination; selected removable-drive folders are created when scheduled and remain empty until due. Existing hourly/daily scheduler is unchanged. A missed time is marked missed, not replayed.
