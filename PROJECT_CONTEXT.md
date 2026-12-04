@@ -88,3 +88,5 @@
 - Version 1.35.0 retries the uninstall shutdown signal while waiting, allowing a running backup to finish before the tray app exits. Existing backups, settings and logs are retained.
 
 - Version 1.36.0 adds Apply date filter for all destinations, independently saving file modification date settings without changing the existing schedule.
+
+- Version 1.37.0 checks for updates on opening, separates Save schedule from Start schedule, and adds a separate From-To backup window that repeats at the chosen frequency to copy new or changed files. Setting the window disables the file modification filter; the normal schedule stays independent.
