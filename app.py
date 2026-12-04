@@ -24,9 +24,9 @@ import urllib.parse
 import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
-from tkinter import messagebox, simpledialog, ttk
+from tkinter import filedialog, ttk
 
-APP_VERSION = "1.32.0"
+APP_VERSION = "1.33.0"
 DEFAULT_UPDATE_URL = "https://api.github.com/repos/Renld64/JPOS-Updates/releases/latest"
 
 APP_DATA = Path(os.getenv("APPDATA", str(Path.home()))) / "JPOSDataBackup"
@@ -263,6 +263,73 @@ def source_date_range(sources):
     return tuple(datetime.fromtimestamp(value).strftime("%Y-%m-%d %I:%M %p") for value in (earliest, latest))
 
 
+def center_dialog(parent, popup):
+    """Position a dialog over its owner, including nested dialogs."""
+    parent.update_idletasks()
+    popup.update_idletasks()
+    width, height = popup.winfo_reqwidth(), popup.winfo_reqheight()
+    x = parent.winfo_x() + (parent.winfo_width() - width) // 2
+    y = parent.winfo_y() + (parent.winfo_height() - height) // 2
+    popup.geometry(f"{width}x{height}{x:+d}{y:+d}")
+
+
+def themed_dialog(title, message, parent=None, question=False, entry=False):
+    """Show an app-themed modal prompt and return the user's response."""
+    parent = parent or tk._default_root
+    popup = tk.Toplevel(parent)
+    popup.withdraw()
+    popup.title(title)
+    popup.transient(parent)
+    popup.resizable(False, False)
+    popup.configure(bg="#f3fbf5")
+    frame = ttk.Frame(popup, padding=20)
+    frame.pack(fill="both", expand=True)
+    ttk.Label(frame, text=title, font=("Segoe UI", 13, "bold"), wraplength=440).pack(anchor="w")
+    ttk.Label(frame, text=message, wraplength=440, justify="left").pack(anchor="w", fill="x", pady=(10, 16))
+    value = tk.StringVar(master=popup)
+    field = None
+    if entry:
+        field = ttk.Entry(frame, textvariable=value, width=55)
+        field.pack(fill="x", pady=(0, 14))
+    result = [None if entry else False]
+    controls = ttk.Frame(frame)
+    controls.pack(fill="x")
+    def finish(accepted):
+        result[0] = (value.get() if accepted else None) if entry else accepted
+        popup.destroy()
+    if question or entry:
+        ttk.Button(controls, text="No" if question else "Cancel", command=lambda: finish(False)).pack(side="right", padx=(8, 0))
+    ttk.Button(controls, text="Yes" if question else "OK", style="Primary.TButton", command=lambda: finish(True)).pack(side="right")
+    popup.protocol("WM_DELETE_WINDOW", lambda: finish(False))
+    popup.bind("<Escape>", lambda event: finish(False))
+    if entry:
+        popup.bind("<Return>", lambda event: finish(True))
+    previous_grab = parent.grab_current()
+    center_dialog(parent, popup)
+    popup.deiconify()
+    popup.grab_set()
+    if field is not None:
+        field.focus_set()
+    parent.wait_window(popup)
+    if previous_grab is not None and previous_grab.winfo_exists():
+        previous_grab.grab_set()
+    return result[0]
+
+
+class ThemedMessages:
+    def showinfo(self, title, message, parent=None):
+        return themed_dialog(title, message, parent)
+
+    showerror = showinfo
+    showwarning = showinfo
+
+    def askyesno(self, title, message, parent=None):
+        return themed_dialog(title, message, parent, question=True)
+
+
+messagebox = ThemedMessages()
+
+
 class DateTimePicker(tk.Toplevel):
     """Calendar and 12-hour time picker for a date-time StringVar."""
 
@@ -303,6 +370,7 @@ class DateTimePicker(tk.Toplevel):
         ttk.Button(controls, text="Cancel", command=self.destroy).pack(side="right")
         ttk.Button(controls, text="Use date and time", style="Primary.TButton", command=self._apply).pack(side="right", padx=(0, 8))
         self._draw_calendar()
+        center_dialog(parent, self)
         self.grab_set()
 
     def _move_month(self, delta):
@@ -869,7 +937,8 @@ class BackupApp:
             self._refresh_schedule_status()
             dialog.destroy()
 
-        ttk.Button(frame, text="Save hours", command=save_hours).grid(row=4, column=0, columnspan=2, pady=(8, 0))
+        ttk.Button(frame, text="Save hours", style="Primary.TButton", command=save_hours).grid(row=4, column=0, columnspan=2, pady=(8, 0))
+        center_dialog(self.root, dialog)
 
     def _update_schedule_mode(self):
         self.schedule_time_entry.configure(state="normal" if self.frequency_var.get() == "Daily" else "disabled")
@@ -939,19 +1008,19 @@ class BackupApp:
             self.status.set("No source files found; check your sources.")
 
     def _add_source_files(self):
-        for path in tk.filedialog.askopenfilenames(title="Choose files to back up"):
+        for path in filedialog.askopenfilenames(title="Choose files to back up", parent=self.root):
             if path not in self.config["sources"]:
                 self.config["sources"].append(path)
         self._refresh_sources()
 
     def _add_source_folder(self):
-        path = tk.filedialog.askdirectory(title="Choose source folder")
+        path = filedialog.askdirectory(title="Choose source folder", parent=self.root)
         if path and path not in self.config["sources"]:
             self.config["sources"].append(path)
         self._refresh_sources()
 
     def _add_source_manual(self):
-        path = tk.simpledialog.askstring("Source path", "Enter the full path to a file or folder:", parent=self.root)
+        path = themed_dialog("Source path", "Enter the full path to a file or folder:", parent=self.root, entry=True)
         if path and path.strip() not in self.config["sources"]:
             self.config["sources"].append(path.strip())
             self._refresh_sources()
@@ -962,7 +1031,7 @@ class BackupApp:
         self._refresh_sources()
 
     def _add_destination_manual(self):
-        path = tk.simpledialog.askstring("Destination path", "Enter the full path to a destination folder:", parent=self.root)
+        path = themed_dialog("Destination path", "Enter the full path to a destination folder:", parent=self.root, entry=True)
         if path and path.strip() not in self.config["destinations"]:
             self.config["destinations"].append(path.strip())
             self._refresh_destinations()
@@ -1028,6 +1097,7 @@ class BackupApp:
         previous.configure(command=back)
         following.configure(command=next_step)
         render()
+        center_dialog(self.root, guide)
 
     def _show_whats_new(self):
         existing = getattr(self, "news_window", None)
@@ -1054,7 +1124,7 @@ class BackupApp:
         body = tk.Frame(popup, bg="white", padx=24, pady=18)
         body.pack(fill="both", expand=True)
         tk.Label(body, text="Here's what changed in this update:", bg="white", fg="#567d70", font=("Segoe UI", 10)).pack(anchor="w", pady=(0, 10))
-        for text in ("The update download popup opens in the center of the app.", "A new animated startup screen and a walkthrough with Skip and Next."):
+        for text in ("Dialogs are centered and match the DATA BACKUPS green theme.", "Windows file and folder selection remains familiar and easy to use."):
             row = tk.Frame(body, bg="white")
             row.pack(fill="x", pady=5)
             tk.Label(row, text="\u2713", bg="white", fg="#188c77", font=("Segoe UI", 12, "bold")).pack(side="left", anchor="n", padx=(0, 10))
@@ -1071,12 +1141,7 @@ class BackupApp:
         popup.grab_set()
 
     def _center_dialog(self, popup):
-        self.root.update_idletasks()
-        popup.update_idletasks()
-        width, height = popup.winfo_reqwidth(), popup.winfo_reqheight()
-        x = self.root.winfo_x() + (self.root.winfo_width() - width) // 2
-        y = self.root.winfo_y() + (self.root.winfo_height() - height) // 2
-        popup.geometry(f"{width}x{height}{x:+d}{y:+d}")
+        center_dialog(self.root, popup)
 
     def _show_version_tutorial(self):
         if self.root.state() == "withdrawn":
@@ -1135,7 +1200,7 @@ class BackupApp:
             self.dest_list.insert(tk.END, item)
 
     def _add_destination(self):
-        path = tk.filedialog.askdirectory(title="Choose backup destination")
+        path = filedialog.askdirectory(title="Choose backup destination", parent=self.root)
         if path and path not in self.config["destinations"]:
             self.config["destinations"].append(path)
             self._refresh_destinations()
@@ -1582,9 +1647,6 @@ class SingleInstance:
 
 
 if __name__ == "__main__":
-    from tkinter import filedialog
-    tk.filedialog = filedialog
-    tk.simpledialog = simpledialog
     instance = SingleInstance()
     if instance.already_running:
         instance.activate_existing()

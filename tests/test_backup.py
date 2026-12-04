@@ -229,6 +229,32 @@ class BackupValidationTests(unittest.TestCase):
             finally:
                 root.destroy()
 
+    def test_themed_confirmation_is_centered_and_restores_owner_grab(self):
+        root = tk.Tk()
+        try:
+            root.geometry("700x500+150+100")
+            owner = tk.Toplevel(root)
+            owner.geometry("400x300+200+150")
+            root.update()
+            owner.grab_set()
+            def inspect_and_accept():
+                popup = next(w for w in owner.winfo_children() if isinstance(w, tk.Toplevel))
+                popup.update_idletasks()
+                self.assertEqual(popup.cget("bg"), "#f3fbf5")
+                self.assertLessEqual(abs((popup.winfo_x() + popup.winfo_width()/2) - (owner.winfo_x() + owner.winfo_width()/2)), 2)
+                self.assertLessEqual(abs((popup.winfo_y() + popup.winfo_height()/2) - (owner.winfo_y() + owner.winfo_height()/2)), 2)
+                def buttons(widget):
+                    for child in widget.winfo_children():
+                        if isinstance(child, app.ttk.Button):
+                            yield child
+                        yield from buttons(child)
+                next(button for button in buttons(popup) if button.cget("text") == "Yes").invoke()
+            root.after(50, inspect_and_accept)
+            self.assertTrue(app.messagebox.askyesno("Confirm", "Continue?", parent=owner))
+            self.assertEqual(root.grab_current(), owner)
+        finally:
+            root.destroy()
+
     def test_close_hides_window_and_exit_stops_tray(self):
         ui = app.BackupApp.__new__(app.BackupApp)
         ui.root = Mock()
