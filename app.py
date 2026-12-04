@@ -602,6 +602,30 @@ class SpiralIndicator(tk.Canvas):
             self._draw()
 
 
+class StartupSplash(tk.Toplevel):
+    """Brief animated startup panel for interactive launches."""
+
+    def __init__(self, root):
+        super().__init__(root)
+        self.overrideredirect(True)
+        self.configure(bg="#f3fbf5", highlightbackground="#188c77", highlightthickness=1)
+        panel = tk.Frame(self, bg="#f3fbf5", padx=48, pady=28)
+        panel.pack(fill="both", expand=True)
+        tk.Label(panel, text="DATA BACKUPS", bg="#f3fbf5", fg="#173e3b", font=("Segoe UI", 19, "bold")).pack()
+        tk.Label(panel, text="Starting your backup workspace", bg="#f3fbf5", fg="#567d70", font=("Segoe UI", 10)).pack(pady=(5, 14))
+        self.spinner = SpiralIndicator(panel)
+        self.spinner.pack()
+        self.spinner.start()
+        self.update_idletasks()
+        x = max(0, (self.winfo_screenwidth() - self.winfo_reqwidth()) // 2)
+        y = max(0, (self.winfo_screenheight() - self.winfo_reqheight()) // 2)
+        self.geometry(f"+{x}+{y}")
+
+    def close(self):
+        self.spinner.stop()
+        self.destroy()
+
+
 class BackupApp:
     def __init__(self, root):
         self.root = root
@@ -950,7 +974,7 @@ class BackupApp:
             existing.focus_force()
             return
         guide = self.tutorial_window = tk.Toplevel(self.root)
-        guide.title("What's new and backup guide")
+        guide.title("Backup walkthrough")
         guide.transient(self.root)
         guide.resizable(False, False)
         frame = ttk.Frame(guide, padding=20)
@@ -967,7 +991,6 @@ class BackupApp:
         controls = ttk.Frame(frame)
         controls.pack(fill="x")
         steps = [
-            (f"What's new in {APP_VERSION}", "The update download popup now opens centered over the application window."),
             ("1. Choose your sources", "Use + File, + Folder, or Enter path under Backup sources to choose what to copy."),
             ("2. Choose a destination", "Add a destination folder or enable USB backup. You can enter a path manually."),
             ("3. Choose file dates", "The file modification date controls filter which files are copied. Leave the filter off to include all dates, or choose automatic or manual dates."),
@@ -978,6 +1001,8 @@ class BackupApp:
         self.tutorial_step = 0
         previous = ttk.Button(controls, text="Back")
         previous.pack(side="left")
+        skip = ttk.Button(controls, text="Skip", command=guide.destroy)
+        skip.pack(side="right", padx=(8, 0))
         following = ttk.Button(controls, text="Next")
         following.pack(side="right")
 
@@ -1004,12 +1029,61 @@ class BackupApp:
         following.configure(command=next_step)
         render()
 
+    def _show_whats_new(self):
+        existing = getattr(self, "news_window", None)
+        if existing is not None and existing.winfo_exists():
+            existing.lift()
+            return
+        popup = self.news_window = tk.Toplevel(self.root)
+        popup.withdraw()
+        popup.title("What's new")
+        popup.transient(self.root)
+        popup.resizable(False, False)
+        popup.configure(bg="white")
+        banner = tk.Canvas(popup, width=460, height=110, highlightthickness=0, bg="#793fe0")
+        banner.pack(fill="x")
+        for index in range(46):
+            amount = index / 45
+            color = "#%02x%02x%02x" % (round(112 + 52 * amount), round(61 + 21 * amount), round(220 + 20 * amount))
+            banner.create_rectangle(index * 10, 0, index * 10 + 10, 110, fill=color, outline=color)
+        self.news_icon = self.app_icon.subsample(6, 6)
+        banner.create_image(46, 55, image=self.news_icon)
+        banner.create_text(82, 30, text="WHAT'S NEW", fill="#eee8ff", anchor="w", font=("Segoe UI", 9, "bold"))
+        banner.create_text(82, 57, text=f"DATA BACKUPS {APP_VERSION}", fill="white", anchor="w", font=("Segoe UI", 16, "bold"))
+        banner.create_text(82, 82, text="Your update is ready", fill="#eee8ff", anchor="w", font=("Segoe UI", 9))
+        body = tk.Frame(popup, bg="white", padx=24, pady=18)
+        body.pack(fill="both", expand=True)
+        tk.Label(body, text="Here's what changed in this update:", bg="white", fg="#567d70", font=("Segoe UI", 10)).pack(anchor="w", pady=(0, 10))
+        for text in ("The update download popup opens in the center of the app.", "A new animated startup screen and a walkthrough with Skip and Next."):
+            row = tk.Frame(body, bg="white")
+            row.pack(fill="x", pady=5)
+            tk.Label(row, text="\u2713", bg="white", fg="#188c77", font=("Segoe UI", 12, "bold")).pack(side="left", anchor="n", padx=(0, 10))
+            tk.Label(row, text=text, bg="white", fg="#173e3b", font=("Segoe UI", 10), wraplength=370, justify="left").pack(side="left", anchor="w")
+        controls = tk.Frame(popup, bg="white", padx=24, pady=16)
+        controls.pack(fill="x")
+        def open_guide():
+            popup.destroy()
+            self._show_tutorial()
+        ttk.Button(controls, text="View tutorial", command=open_guide).pack(side="left")
+        ttk.Button(controls, text="Got it", style="Start.TButton", command=popup.destroy).pack(side="right")
+        self._center_dialog(popup)
+        popup.deiconify()
+        popup.grab_set()
+
+    def _center_dialog(self, popup):
+        self.root.update_idletasks()
+        popup.update_idletasks()
+        width, height = popup.winfo_reqwidth(), popup.winfo_reqheight()
+        x = self.root.winfo_x() + (self.root.winfo_width() - width) // 2
+        y = self.root.winfo_y() + (self.root.winfo_height() - height) // 2
+        popup.geometry(f"{width}x{height}{x:+d}{y:+d}")
+
     def _show_version_tutorial(self):
         if self.root.state() == "withdrawn":
             return
         if self.config.get("tutorial_seen_version") == APP_VERSION:
             return
-        self._show_tutorial()
+        self._show_whats_new()
         self.config["tutorial_seen_version"] = APP_VERSION
         try:
             save_config(self.config)
@@ -1337,12 +1411,7 @@ class BackupApp:
         self.download_progress.pack(fill="x")
         self.download_progress.start(80)
         ttk.Label(frame, text="DATA BACKUPS will restart after the download is verified.", wraplength=390).pack(anchor="w", pady=(10, 0))
-        self.root.update_idletasks()
-        popup.update_idletasks()
-        width, height = popup.winfo_reqwidth(), popup.winfo_reqheight()
-        x = self.root.winfo_x() + (self.root.winfo_width() - width) // 2
-        y = self.root.winfo_y() + (self.root.winfo_height() - height) // 2
-        popup.geometry(f"{width}x{height}{x:+d}{y:+d}")
+        self._center_dialog(popup)
         popup.deiconify()
         popup.grab_set()
         popup.update_idletasks()
@@ -1522,6 +1591,10 @@ if __name__ == "__main__":
         instance.close()
         sys.exit(0)
     root = tk.Tk()
+    background = "--background" in sys.argv
+    root.withdraw()
+    splash = None if background else StartupSplash(root)
+    root.update()
     try:
         ttk.Style().theme_use("vista")
     except tk.TclError:
@@ -1531,11 +1604,16 @@ if __name__ == "__main__":
         app._install_tray()
     except Exception:
         logging.exception("Could not initialize the notification area icon")
-        if "--background" in sys.argv:
+        if background:
+            root.deiconify()
             messagebox.showwarning("DATA BACKUPS notification area", "The notification icon could not start. DATA BACKUPS will remain open so you can access it.", parent=root)
-    else:
-        if "--background" in sys.argv:
-            root.withdraw()
+    if splash:
+        def finish_startup():
+            splash.close()
+            root.deiconify()
+            root.lift()
+            app._show_version_tutorial()
+        root.after(1200, finish_startup)
     instance.listen(app)
     try:
         root.mainloop()

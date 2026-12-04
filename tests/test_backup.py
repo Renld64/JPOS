@@ -191,14 +191,43 @@ class BackupValidationTests(unittest.TestCase):
         ui.root = Mock()
         ui.root.state.return_value = "normal"
         ui.config = {"tutorial_seen_version": "1.11.1", "sources": ["kept"]}
-        ui._show_tutorial = Mock()
+        ui._show_whats_new = Mock()
         with patch.object(app, "save_config") as save:
             ui._show_version_tutorial()
             ui._show_version_tutorial()
-        ui._show_tutorial.assert_called_once_with()
+        ui._show_whats_new.assert_called_once_with()
         save.assert_called_once_with(ui.config)
         self.assertEqual(ui.config["tutorial_seen_version"], app.APP_VERSION)
         self.assertEqual(ui.config["sources"], ["kept"])
+
+    def test_news_opens_walkthrough_with_next_and_skip(self):
+        with patch.object(app, "load_config", return_value=dict(app.DEFAULTS)), patch.object(app, "save_config"), patch.object(app.threading, "Thread"):
+            root = tk.Tk()
+            try:
+                ui = app.BackupApp(root)
+                root.geometry("880x760+80+60")
+                root.update()
+                ui._show_version_tutorial()
+                root.update()
+                news = ui.news_window
+                dx = abs((news.winfo_rootx() + news.winfo_width() / 2) - (root.winfo_rootx() + root.winfo_width() / 2))
+                dy = abs((news.winfo_rooty() + news.winfo_height() / 2) - (root.winfo_rooty() + root.winfo_height() / 2))
+                self.assertLessEqual(dx, 2)
+                self.assertLessEqual(dy, 2)
+                def descendants(widget):
+                    for child in widget.winfo_children():
+                        yield child
+                        yield from descendants(child)
+                buttons = [w for w in descendants(news) if isinstance(w, app.ttk.Button)]
+                next(w for w in buttons if w.cget("text") == "View tutorial").invoke()
+                guide = ui.tutorial_window
+                buttons = [w for w in descendants(guide) if isinstance(w, app.ttk.Button)]
+                next(w for w in buttons if w.cget("text") == "Next").invoke()
+                self.assertEqual(ui.tutorial_step, 1)
+                next(w for w in buttons if w.cget("text") == "Skip").invoke()
+                self.assertFalse(guide.winfo_exists())
+            finally:
+                root.destroy()
 
     def test_close_hides_window_and_exit_stops_tray(self):
         ui = app.BackupApp.__new__(app.BackupApp)
