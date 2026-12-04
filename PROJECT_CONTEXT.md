@@ -79,4 +79,4 @@
 
 - Version 1.32.0 centers the update download popup over the application window before displaying it. Checked the real Windows Tk popup at two window positions and confirmed progress updates; 23 existing tests passed.
 
-- Version 1.32.0 also adds an animated startup splash for interactive opens (not background sign-in), a centered purple What is new card inspired by the reference, and a walkthrough with Next, Back and Skip. The update download popup remains centered. Verified startup spinner, centered windows, tutorial navigation and 24 tests using Windows Tk; packaged launch was not repeated while the user's installed app was running.
+- Version 1.32.0 also adds an animated startup splash for interactive opens (not background sign-in), a centered green What is new card inspired by the reference, and a walkthrough with Next, Back and Skip. The update download popup remains centered. Verified startup spinner, centered windows, tutorial navigation and 24 tests using Windows Tk; packaged launch was not repeated while the user's installed app was running.
