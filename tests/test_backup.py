@@ -150,6 +150,44 @@ class BackupValidationTests(unittest.TestCase):
         ui._start_destination_once.assert_called_once_with("current", ui.config["destination_once"]["current"])
         self.assertEqual(ui.config["destination_once"]["later"]["status"], "waiting")
 
+    def test_one_time_backup_copies_only_the_due_destination(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "source.txt"
+            source.write_text("new data", encoding="utf-8")
+            first, second = Path(directory) / "first", Path(directory) / "second"
+            first.mkdir()
+            second.mkdir()
+            ui = app.BackupApp.__new__(app.BackupApp)
+            ui.config = {**app.DEFAULTS, "sources": [str(source)], "destinations": [str(first), str(second)], "filter_enabled": False,
+                         "destination_once": {str(first): {"at": "2026-12-04 08:30 PM", "status": "waiting"}, str(second): {"at": "2026-12-04 08:31 PM", "status": "waiting"}}}
+            ui.root = Mock()
+            ui.root.after.side_effect = lambda delay, callback: callback() if delay == 0 else None
+            ui.status = Mock()
+            ui.busy = False
+            ui.updating = False
+            ui._set_backup_controls_locked = Mock()
+            ui._refresh_schedule_status = Mock()
+            ui._show_destination_once = Mock()
+            ui._finish_backup = Mock()
+            class FixedDateTime(datetime):
+                current = datetime(2026, 12, 4, 20, 29, 59)
+                @classmethod
+                def now(cls):
+                    return cls.current
+            class ImmediateThread:
+                def __init__(self, target, daemon):
+                    self.target = target
+                def start(self):
+                    self.target()
+            with patch.object(app, "datetime", FixedDateTime), patch.object(app, "save_config"), patch.object(app.threading, "Thread", ImmediateThread):
+                ui._destination_once_tick()
+                self.assertFalse((first / source.name).exists())
+                FixedDateTime.current = datetime(2026, 12, 4, 20, 30, 0)
+                ui._destination_once_tick()
+            self.assertEqual((first / source.name).read_text(encoding="utf-8"), "new data")
+            self.assertFalse((second / source.name).exists())
+            self.assertEqual(ui.config["destination_once"][str(first)]["status"], "completed")
+
     def test_flash_destination_folder_created_without_copying(self):
         with tempfile.TemporaryDirectory() as directory:
             destination = Path(directory) / "backups"
