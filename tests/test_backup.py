@@ -492,6 +492,21 @@ class BackupValidationTests(unittest.TestCase):
         self.assertEqual(ui.config["date_window_job"]["status"], "missed")
         ui._start_backup.assert_not_called()
 
+    def test_removed_date_controls_cancel_hidden_jobs_and_keep_schedule(self):
+        config = dict(app.DEFAULTS, filter_enabled=True, schedule_enabled=True, date_window_job={"status": "waiting", "from": "2026-12-04 08:00 AM", "to": "2026-12-04 05:00 PM"})
+        with patch.object(app, "load_config", return_value=config), patch.object(app, "save_config") as save, patch.object(app.threading, "Thread"):
+            root = tk.Tk()
+            try:
+                ui = app.BackupApp(root)
+                self.assertFalse(ui.config["filter_enabled"])
+                self.assertEqual(ui.config["date_window_job"]["status"], "cancelled")
+                self.assertTrue(ui.config["schedule_enabled"])
+                self.assertEqual(ui.start_schedule_btn.cget("text"), "Back up now")
+                self.assertEqual(ui.stop_schedule_btn.cget("text"), "Stop backup")
+                save.assert_called()
+            finally:
+                root.destroy()
+
     def test_save_schedule_stays_off_until_start_clicked(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "file.txt"

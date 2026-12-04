@@ -26,7 +26,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from tkinter import filedialog, ttk
 
-APP_VERSION = "1.37.0"
+APP_VERSION = "1.38.0"
 DEFAULT_UPDATE_URL = "https://api.github.com/repos/Renld64/JPOS-Updates/releases/latest"
 
 APP_DATA = Path(os.getenv("APPDATA", str(Path.home()))) / "JPOSDataBackup"
@@ -713,6 +713,17 @@ class BackupApp:
         self.app_icon = tk.PhotoImage(file=str(Path(__file__).resolve().parent / "assets" / "jpos_icon.png"))
         self.root.iconbitmap(str(Path(__file__).resolve().parent / "assets" / "windows_app.ico"))
         self.config = load_config()
+        date_settings_changed = bool(self.config.get("filter_enabled"))
+        self.config["filter_enabled"] = False
+        old_window = self.config.get("date_window_job", {})
+        if old_window.get("status") in ("waiting", "monitoring"):
+            old_window["status"] = "cancelled"
+            date_settings_changed = True
+        if date_settings_changed:
+            try:
+                save_config(self.config)
+            except OSError:
+                logging.exception("Could not save removed date controls migration")
         for job in self.config.get("destination_once", {}).values():
             if job.get("status") == "running":
                 job["status"] = "interrupted"
@@ -744,7 +755,6 @@ class BackupApp:
         self.root.after(2500, self._startup_update_check)
         self.root.after(15000, self._scheduler_tick)
         self.root.after(1000, self._destination_once_tick)
-        self.root.after(1000, self._date_window_tick)
         self.root.after(500, self._find_network_backups)
         self.root.protocol("WM_DELETE_WINDOW", self._close)
 
@@ -814,8 +824,8 @@ class BackupApp:
         ttk.Button(source_buttons, text="Enter path", command=self._add_source_manual).pack(side="left")
         ttk.Button(source_buttons, text="Remove", command=self._remove_sources).pack(side="left", padx=4)
         dest = panel(content, "Backup destinations", "Choose where your backup copies are saved.", 1, 0, padx=(0, 12))
-        self.dest_list = tk.Listbox(dest, height=1, selectmode=tk.EXTENDED, bg="#f6f8fc", fg=ink, selectbackground=accent, selectforeground="white", relief="flat", highlightthickness=1, highlightbackground="#e1e8f2", font=("Segoe UI", 10), activestyle="none")
-        self.dest_list.pack(fill="x")
+        self.dest_list = tk.Listbox(dest, height=3, selectmode=tk.EXTENDED, bg="#f6f8fc", fg=ink, selectbackground=accent, selectforeground="white", relief="flat", highlightthickness=1, highlightbackground="#e1e8f2", font=("Segoe UI", 10), activestyle="none")
+        self.dest_list.pack(fill="both", expand=True)
         buttons = ttk.Frame(dest, style="Card.TFrame")
         buttons.pack(fill="x", pady=(5, 0))
         ttk.Button(buttons, text="+ Add destination", command=self._add_destination).pack(side="left")
@@ -828,36 +838,13 @@ class BackupApp:
         self.destination_once_status = tk.StringVar(value="Select a destination to see its one-time backup.")
         ttk.Label(dest, textvariable=self.destination_once_status, style="Muted.TLabel", wraplength=460).pack(anchor="w")
         self.dest_list.bind("<<ListboxSelect>>", lambda event: self._show_destination_once())
-        ttk.Separator(dest).pack(fill="x", pady=6)
-        ttk.Label(dest, text="File modification date", style="Heading.TLabel").pack(anchor="w")
-        self.filter_var = tk.BooleanVar()
-        self.auto_filter_var = tk.BooleanVar()
+        # Retain variables for settings compatibility; date controls were removed.
+        self.filter_var = tk.BooleanVar(value=False)
+        self.auto_filter_var = tk.BooleanVar(value=False)
         self.date_window_mode = tk.BooleanVar(value=False)
         self.date_window_frequency = tk.StringVar(value="Hourly")
         self.filter_from_var = tk.StringVar()
         self.filter_to_var = tk.StringVar()
-        ttk.Checkbutton(dest, text="Only back up files modified within this range", variable=self.filter_var, style="Card.TCheckbutton", command=self._update_date_mode).pack(anchor="w", pady=(4, 2))
-        self.auto_filter_check = ttk.Checkbutton(dest, text="From oldest file to current time", variable=self.auto_filter_var, style="Card.TCheckbutton", command=self._update_date_mode)
-        self.auto_filter_check.pack(anchor="w")
-        ttk.Checkbutton(dest, text="Back up new or changed files between From and To", variable=self.date_window_mode, style="Card.TCheckbutton", command=self._update_date_mode).pack(anchor="w")
-        self.date_widgets = []
-        for label, variable in (("From", self.filter_from_var), ("To", self.filter_to_var)):
-            range_row = ttk.Frame(dest, style="Card.TFrame")
-            range_row.pack(fill="x", pady=(4, 0))
-            ttk.Label(range_row, text=label, width=5, style="Card.TLabel").pack(side="left")
-            entry = ttk.Entry(range_row, textvariable=variable, width=22)
-            entry.pack(side="left", padx=(0, 8))
-            button = ttk.Button(range_row, text="Choose date & time", command=lambda v=variable: DateTimePicker(self.root, v))
-            button.pack(side="left")
-            self.date_widgets.append((entry, button))
-        self.date_help = ttk.Label(dest, text="Filter file dates, or schedule backups using From and To.", style="Muted.TLabel", wraplength=460)
-        self.date_help.pack(anchor="w", fill="x", pady=(3, 0))
-        date_actions = ttk.Frame(dest, style="Card.TFrame")
-        date_actions.pack(anchor="w", pady=(4, 0))
-        ttk.Button(date_actions, text="Apply date filter", command=self._apply_date_filter).pack(side="left")
-        ttk.Button(date_actions, text="Set backup window", command=self._set_date_window).pack(side="left", padx=(5, 0))
-        ttk.Button(date_actions, text="Cancel window", command=self._cancel_date_window).pack(side="left", padx=(5, 0))
-        ttk.Combobox(date_actions, textvariable=self.date_window_frequency, values=("Every minute", "Hourly", "Daily"), state="readonly", width=10).pack(side="left", padx=(5, 0))
 
         usb = panel(content, "USB backup", "Automatically include connected removable drives.", 0, 1)
         self.auto_usb_var = tk.BooleanVar()
@@ -895,9 +882,9 @@ class BackupApp:
         ttk.Button(schedule_actions, text="Set hours", command=self._configure_schedule_window).pack(side="left", padx=(5, 0))
         start_row = ttk.Frame(right, style="Card.TFrame")
         start_row.pack(fill="x", pady=(4, 0))
-        self.start_schedule_btn = ttk.Button(start_row, text="Start schedule", style="Start.TButton", command=self._start_schedule)
+        self.start_schedule_btn = ttk.Button(start_row, text="Back up now", style="Start.TButton", command=self._start_schedule)
         self.start_schedule_btn.pack(side="left")
-        self.stop_schedule_btn = ttk.Button(start_row, text="Stop schedule", style="Stop.TButton", command=self._stop_schedule)
+        self.stop_schedule_btn = ttk.Button(start_row, text="Stop backup", style="Stop.TButton", command=self._stop_schedule)
         self.stop_schedule_btn.pack(side="left", padx=(5, 0))
         self.backup_progress = SpiralIndicator(start_row)
         self.backup_progress.pack(side="left", padx=(8, 0))
@@ -1003,21 +990,8 @@ class BackupApp:
             self._update_date_mode()
 
     def _update_date_mode(self):
-        window_mode = self.date_window_mode.get()
-        enabled = self.filter_var.get() or window_mode
-        automatic = enabled and not window_mode and self.auto_filter_var.get()
-        self.auto_filter_check.configure(state="normal" if enabled and not window_mode else "disabled")
-        for entry, button in self.date_widgets:
-            entry.configure(state="disabled" if not enabled else "readonly" if automatic else "normal")
-            button.configure(state="normal" if enabled and not automatic else "disabled")
-        self.date_help.configure(text="Backups use the selected frequency between From and To." if window_mode else "Filter file dates, or schedule backups using From and To.")
-        self.auto_date_generation += 1
-        if not automatic:
-            return
-        generation = self.auto_date_generation
-        sources = tuple(self.config["sources"])
-        self.status.set("Finding dates of selected files...")
-        threading.Thread(target=self._scan_source_dates, args=(generation, sources), daemon=True).start()
+        # Date filter controls are no longer exposed in the interface.
+        return
 
     def _scan_source_dates(self, generation, sources):
         try:
@@ -1097,8 +1071,8 @@ class BackupApp:
         steps = [
             ("1. Choose your sources", "Use + File, + Folder, or Enter path under Backup sources to choose what to copy."),
             ("2. Choose a destination", "Add a destination folder or enable USB backup. You can enter a path manually."),
-            ("3. Choose file dates", "The file modification date controls filter which files are copied. Leave the filter off to include all dates, or choose automatic or manual dates."),
-            ("4. Set an automatic schedule", "Choose Hourly or Daily. For Daily, enter a 24-hour time such as 21:30. Click Start schedule. Use Stop schedule to pause future runs. Set hours can limit when automatic runs are allowed."),
+            ("3. Review your destinations", "Select a destination to see its one-time backup, or set a separate one-time date and time."),
+            ("4. Set an automatic schedule", "Choose Hourly or Daily. For Daily, enter a 24-hour time such as 21:30. Click Back up now to activate the schedule. Use Stop backup to pause future runs. Set hours can limit when automatic runs are allowed."),
             ("5. Start or check a backup", "Back up now runs immediately. The green spiral animates while monitoring or copying; the status says when files are being copied. Closing the window keeps DATA BACKUPS running in the notification area. Keep Windows awake for scheduled runs."),
             ("6. Network and updates", "Find shared backups or enter a network path manually. Use Check for updates to install the latest release inside DATA BACKUPS."),
         ]
@@ -1159,7 +1133,7 @@ class BackupApp:
         body = tk.Frame(popup, bg="white", padx=24, pady=18)
         body.pack(fill="both", expand=True)
         tk.Label(body, text="Here's what changed in this update:", bg="white", fg="#567d70", font=("Segoe UI", 10)).pack(anchor="w", pady=(0, 10))
-        for text in ("Save a schedule first, then use Start schedule to activate it.", "Set a From and To backup window with its own frequency."):
+        for text in ("The date section is removed and the layout fits the window.", "Schedule buttons are renamed; their behavior stays the same."):
             row = tk.Frame(body, bg="white")
             row.pack(fill="x", pady=5)
             tk.Label(row, text="\u2713", bg="white", fg="#188c77", font=("Segoe UI", 12, "bold")).pack(side="left", anchor="n", padx=(0, 10))
@@ -1550,7 +1524,7 @@ class BackupApp:
         if self._save_settings(show=False, schedule_enabled=False):
             self.schedule_var.set(False)
             self._refresh_schedule_status()
-            message = "Schedule saved and stopped. Click Start schedule to activate it."
+            message = "Schedule saved and stopped. Click Back up now to activate it."
             self.status.set(message)
             messagebox.showinfo("Schedule saved", message, parent=self.root)
 

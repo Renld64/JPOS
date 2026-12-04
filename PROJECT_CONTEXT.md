@@ -90,3 +90,5 @@
 - Version 1.36.0 adds Apply date filter for all destinations, independently saving file modification date settings without changing the existing schedule.
 
 - Version 1.37.0 checks for updates on opening, separates Save schedule from Start schedule, and adds a separate From-To backup window that repeats at the chosen frequency to copy new or changed files. Setting the window disables the file modification filter; the normal schedule stays independent.
+
+- Version 1.38.0 removes the file-date section, disables hidden prior date filters and cancels date-window jobs, and renames schedule buttons without changing their behavior. The recurring schedule is preserved.
