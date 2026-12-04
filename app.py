@@ -26,7 +26,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from tkinter import filedialog, ttk
 
-APP_VERSION = "1.34.0"
+APP_VERSION = "1.35.0"
 DEFAULT_UPDATE_URL = "https://api.github.com/repos/Renld64/JPOS-Updates/releases/latest"
 
 APP_DATA = Path(os.getenv("APPDATA", str(Path.home()))) / "JPOSDataBackup"
@@ -716,6 +716,7 @@ class BackupApp:
             if job.get("status") == "running":
                 job["status"] = "interrupted"
         self.busy = False
+        self._uninstall_waiting = False
         self._busy_control_states = {}
         self.updating = False
         self.schedule_animation_frame = 0
@@ -1144,7 +1145,7 @@ class BackupApp:
         body = tk.Frame(popup, bg="white", padx=24, pady=18)
         body.pack(fill="both", expand=True)
         tk.Label(body, text="Here's what changed in this update:", bg="white", fg="#567d70", font=("Segoe UI", 10)).pack(anchor="w", pady=(0, 10))
-        for text in ("Set a separate one-time date and time for each backup destination.", "The existing hourly and daily backup schedule remains unchanged."):
+        for text in ("Uninstall closes the background app and its notification icon.", "Active backups can finish before the app exits."):
             row = tk.Frame(body, bg="white")
             row.pack(fill="x", pady=5)
             tk.Label(row, text="\u2713", bg="white", fg="#188c77", font=("Segoe UI", 12, "bold")).pack(side="left", anchor="n", padx=(0, 10))
@@ -1759,8 +1760,10 @@ class BackupApp:
 
     def _close_for_uninstall(self):
         if self.busy or self.updating:
-            self._restore_window()
-            self.status.set("Wait for the current backup or update to finish before uninstalling.")
+            if not getattr(self, "_uninstall_waiting", False):
+                self._uninstall_waiting = True
+                self._restore_window()
+                self.status.set("Uninstall is waiting for the current backup or update to finish.")
             return
         self._shutdown()
 

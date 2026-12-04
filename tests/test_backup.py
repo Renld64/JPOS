@@ -354,6 +354,21 @@ class BackupValidationTests(unittest.TestCase):
         ui._restore_window.assert_called_once_with()
         ui.status.set.assert_called_once()
 
+    def test_uninstall_repeated_requests_close_tray_after_backup_finishes(self):
+        ui = app.BackupApp.__new__(app.BackupApp)
+        ui._shutdown = Mock()
+        ui._restore_window = Mock()
+        ui.status = Mock()
+        ui.busy = True
+        ui.updating = False
+        ui._close_for_uninstall()
+        ui._close_for_uninstall()
+        ui._restore_window.assert_called_once()
+        ui._shutdown.assert_not_called()
+        ui.busy = False
+        ui._close_for_uninstall()
+        ui._shutdown.assert_called_once()
+
     def test_existing_enabled_schedule_stays_daily(self):
         with tempfile.TemporaryDirectory() as directory:
             config_file = Path(directory) / 'config.json'

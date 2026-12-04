@@ -84,3 +84,5 @@
 - Version 1.33.0 centers and themes app-owned alerts, confirmations, path prompts, date picker, schedule-hours dialog and walkthrough. Native Windows file and folder choosers use their system appearance.
 
 - Version 1.34.0 adds independent one-time dates per destination; selected removable-drive folders are created when scheduled and remain empty until due. Existing hourly/daily scheduler is unchanged. A missed time is marked missed, not replayed.
+
+- Version 1.35.0 retries the uninstall shutdown signal while waiting, allowing a running backup to finish before the tray app exits. Existing backups, settings and logs are retained.

@@ -4,7 +4,7 @@ A Windows backup app for selected files and folders. Existing users keep their s
 
 ## Getting started
 
-1. Install `JPOS_Data_Backup_Setup_1.34.0.exe` and open DATA BACKUPS. An animated startup screen appears when you open the app. After installation or an update, a What's new card appears with an option to open the walkthrough; use **Tutorial** to reopen it and **Next** or **Skip** to navigate.
+1. Install `JPOS_Data_Backup_Setup_1.35.0.exe` and open DATA BACKUPS. An animated startup screen appears when you open the app. After installation or an update, a What's new card appears with an option to open the walkthrough; use **Tutorial** to reopen it and **Next** or **Skip** to navigate.
 2. Add source files or folders with **+ File**, **+ Folder**, or **Enter path**. Remove sources you do not need.
 3. Add a destination folder with **Add destination** or **Enter path**. The parent folder must exist. Optional USB backup uses a folder on detected removable drives.
 4. Optionally enable the modification date filter. Automatic mode displays the earliest source modification time and the current local time; it includes files modified up to the current minute, including files changed after the scan. Turn automatic mode off to enter a narrower From and To range. Use local 12-hour times with AM or PM; the entire To minute is included. A manual range applies to manual and scheduled backups and creates a partial backup.
