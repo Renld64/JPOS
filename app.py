@@ -26,7 +26,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from tkinter import filedialog, ttk
 
-APP_VERSION = "1.35.0"
+APP_VERSION = "1.36.0"
 DEFAULT_UPDATE_URL = "https://api.github.com/repos/Renld64/JPOS-Updates/releases/latest"
 
 APP_DATA = Path(os.getenv("APPDATA", str(Path.home()))) / "JPOSDataBackup"
@@ -844,8 +844,9 @@ class BackupApp:
             button = ttk.Button(range_row, text="Choose date & time", command=lambda v=variable: DateTimePicker(self.root, v))
             button.pack(side="left")
             self.date_widgets.append((entry, button))
-        self.date_help = ttk.Label(dest, text="File dates only. Schedule hours are set separately.", style="Muted.TLabel", wraplength=460)
+        self.date_help = ttk.Label(dest, text="Filters file modification dates for all destinations; does not set the backup time.", style="Muted.TLabel", wraplength=460)
         self.date_help.pack(anchor="w", fill="x", pady=(3, 0))
+        ttk.Button(dest, text="Apply date filter", command=self._apply_date_filter).pack(anchor="w", pady=(4, 0))
 
         usb = panel(content, "USB backup", "Automatically include connected removable drives.", 0, 1)
         self.auto_usb_var = tk.BooleanVar()
@@ -1145,7 +1146,7 @@ class BackupApp:
         body = tk.Frame(popup, bg="white", padx=24, pady=18)
         body.pack(fill="both", expand=True)
         tk.Label(body, text="Here's what changed in this update:", bg="white", fg="#567d70", font=("Segoe UI", 10)).pack(anchor="w", pady=(0, 10))
-        for text in ("Uninstall closes the background app and its notification icon.", "Active backups can finish before the app exits."):
+        for text in ("Apply a file modification date filter to all backup destinations.", "The date filter is separate from the backup schedule."):
             row = tk.Frame(body, bg="white")
             row.pack(fill="x", pady=5)
             tk.Label(row, text="\u2713", bg="white", fg="#188c77", font=("Segoe UI", 12, "bold")).pack(side="left", anchor="n", padx=(0, 10))
@@ -1388,6 +1389,33 @@ class BackupApp:
             del self.config["destinations"][i]
         self._refresh_destinations()
         self._show_destination_once()
+
+    def _apply_date_filter(self):
+        """Save the file-date filter independently of the backup schedule."""
+        if self.busy or self.updating:
+            return
+        new = {**self.config,
+               "filter_enabled": self.filter_var.get(),
+               "filter_auto": self.auto_filter_var.get(),
+               "filter_from": self.filter_from_var.get().strip(),
+               "filter_to": self.filter_to_var.get().strip()}
+        try:
+            if new["filter_enabled"] and not new["filter_auto"]:
+                datetime.strptime(new["filter_from"], "%Y-%m-%d %I:%M %p")
+                datetime.strptime(new["filter_to"], "%Y-%m-%d %I:%M %p")
+            parse_filter(new)
+        except ValueError:
+            messagebox.showerror("Invalid date range", "Use YYYY-MM-DD hh:mm AM/PM and ensure From is not after To.", parent=self.root)
+            return
+        try:
+            save_config(new)
+        except OSError as exc:
+            messagebox.showerror("Could not apply date filter", str(exc), parent=self.root)
+            return
+        self.config = new
+        message = "Date filter applied to all backup destinations." if new["filter_enabled"] else "Date filter off; all file dates are included."
+        self.status.set(message)
+        messagebox.showinfo("Date filter applied", message, parent=self.root)
 
     def _collect(self):
         return {

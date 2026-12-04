@@ -196,6 +196,37 @@ class BackupValidationTests(unittest.TestCase):
             self.assertTrue(destination.is_dir())
             self.assertEqual(list(destination.iterdir()), [])
 
+    def test_apply_date_filter_preserves_schedule_and_filters_all_destinations(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            source = folder / "source"
+            source.mkdir()
+            inside, outside = source / "inside.txt", source / "outside.txt"
+            inside.write_text("include")
+            outside.write_text("exclude")
+            inside_time = datetime(2026, 12, 4, 12, 30).timestamp()
+            outside_time = datetime(2026, 12, 4, 14, 0).timestamp()
+            os.utime(inside, (inside_time, inside_time))
+            os.utime(outside, (outside_time, outside_time))
+            ui = app.BackupApp.__new__(app.BackupApp)
+            ui.config = {**app.DEFAULTS, "schedule_enabled": True, "schedule_time": "20:00"}
+            ui.busy = ui.updating = False
+            ui.filter_var = Mock(get=Mock(return_value=True))
+            ui.auto_filter_var = Mock(get=Mock(return_value=False))
+            ui.filter_from_var = Mock(get=Mock(return_value="2026-12-04 12:00 PM"))
+            ui.filter_to_var = Mock(get=Mock(return_value="2026-12-04 01:00 PM"))
+            ui.status = Mock()
+            ui.root = Mock()
+            with patch.object(app, "save_config"), patch.object(app.messagebox, "showinfo"):
+                ui._apply_date_filter()
+            self.assertEqual(ui.config["schedule_time"], "20:00")
+            self.assertTrue(ui.config["schedule_enabled"])
+            for name in ("first", "second"):
+                target = folder / name
+                app.copy_sources_to_target(target, app.parse_filter(ui.config), [source])
+                self.assertTrue((target / "source" / "inside.txt").exists())
+                self.assertFalse((target / "source" / "outside.txt").exists())
+
     def test_daily_time_ignores_manual_backup_and_runs_once(self):
         config = {"schedule_enabled": True, "schedule_frequency": "Daily", "schedule_time": "08:30 PM", "last_run_date": "2026-12-03", "last_daily_slot": ""}
         self.assertFalse(app.daily_schedule_due(config, datetime(2026, 12, 3, 20, 29)))

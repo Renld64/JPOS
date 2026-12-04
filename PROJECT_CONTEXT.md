@@ -86,3 +86,5 @@
 - Version 1.34.0 adds independent one-time dates per destination; selected removable-drive folders are created when scheduled and remain empty until due. Existing hourly/daily scheduler is unchanged. A missed time is marked missed, not replayed.
 
 - Version 1.35.0 retries the uninstall shutdown signal while waiting, allowing a running backup to finish before the tray app exits. Existing backups, settings and logs are retained.
+
+- Version 1.36.0 adds Apply date filter for all destinations, independently saving file modification date settings without changing the existing schedule.
