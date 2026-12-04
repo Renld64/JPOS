@@ -76,3 +76,5 @@
 - Version 1.30.0 displays the current APP_VERSION in the bottom-left of the app window beside the developer credit. Twenty-two tests and a minimum-size Tk visibility/layout check passed.
 
 - Version 1.31.0 adds a named uninstall shutdown signal for the tray process and an uninstaller preflight that waits for it to close; an active backup or update is not interrupted. The existing HKCU startup entry is removed by uninstall as before and backups/settings are kept. Verified the packaged background process exits upon receiving the signal, no orphan process/startup entry remained from the user's previous uninstall, installer compiled, and 23 tests passed. A full isolated install/uninstall test was blocked by automatic approval review; it was not performed.
+
+- Version 1.32.0 centers the update download popup over the application window before displaying it. Checked the real Windows Tk popup at two window positions and confirmed progress updates; 23 existing tests passed.

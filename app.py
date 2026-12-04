@@ -26,7 +26,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from tkinter import messagebox, simpledialog, ttk
 
-APP_VERSION = "1.31.0"
+APP_VERSION = "1.32.0"
 DEFAULT_UPDATE_URL = "https://api.github.com/repos/Renld64/JPOS-Updates/releases/latest"
 
 APP_DATA = Path(os.getenv("APPDATA", str(Path.home()))) / "JPOSDataBackup"
@@ -967,7 +967,7 @@ class BackupApp:
         controls = ttk.Frame(frame)
         controls.pack(fill="x")
         steps = [
-            (f"What's new in {APP_VERSION}", "Uninstall now closes the background application and removes its startup entry while keeping backups and settings."),
+            (f"What's new in {APP_VERSION}", "The update download popup now opens centered over the application window."),
             ("1. Choose your sources", "Use + File, + Folder, or Enter path under Backup sources to choose what to copy."),
             ("2. Choose a destination", "Add a destination folder or enable USB backup. You can enter a path manually."),
             ("3. Choose file dates", "The file modification date controls filter which files are copied. Leave the filter off to include all dates, or choose automatic or manual dates."),
@@ -1323,6 +1323,7 @@ class BackupApp:
 
     def _show_download_popup(self, version):
         popup = self.download_popup = tk.Toplevel(self.root)
+        popup.withdraw()
         popup.title("Downloading update")
         popup.transient(self.root)
         popup.resizable(False, False)
@@ -1336,6 +1337,13 @@ class BackupApp:
         self.download_progress.pack(fill="x")
         self.download_progress.start(80)
         ttk.Label(frame, text="DATA BACKUPS will restart after the download is verified.", wraplength=390).pack(anchor="w", pady=(10, 0))
+        self.root.update_idletasks()
+        popup.update_idletasks()
+        width, height = popup.winfo_reqwidth(), popup.winfo_reqheight()
+        x = self.root.winfo_x() + (self.root.winfo_width() - width) // 2
+        y = self.root.winfo_y() + (self.root.winfo_height() - height) // 2
+        popup.geometry(f"{width}x{height}{x:+d}{y:+d}")
+        popup.deiconify()
         popup.grab_set()
         popup.update_idletasks()
 
