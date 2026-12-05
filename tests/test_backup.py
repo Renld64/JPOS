@@ -127,6 +127,107 @@ class BackupValidationTests(unittest.TestCase):
         config.update(schedule_enabled=True, schedule_frequency='Daily')
         self.assertFalse(app.hourly_schedule_due(config, datetime(2026, 12, 2, 21, 0)))
 
+    def test_one_time_destinations_wait_and_missed_time_is_not_replayed(self):
+        ui = app.BackupApp.__new__(app.BackupApp)
+        ui.config = {"destination_once": {
+            "early": {"at": "2026-12-04 08:29 PM", "status": "waiting"},
+            "current": {"at": "2026-12-04 08:30 PM", "status": "waiting"},
+            "later": {"at": "2026-12-04 08:31 PM", "status": "waiting"},
+        }}
+        ui.root = Mock()
+        ui.status = Mock()
+        ui.busy = False
+        ui.updating = False
+        ui._show_destination_once = Mock()
+        ui._start_destination_once = Mock()
+        class FixedDateTime(datetime):
+            @classmethod
+            def now(cls):
+                return cls(2026, 12, 4, 20, 30, 10)
+        with patch.object(app, "datetime", FixedDateTime), patch.object(app, "save_config"):
+            ui._destination_once_tick()
+        self.assertEqual(ui.config["destination_once"]["early"]["status"], "missed")
+        ui._start_destination_once.assert_called_once_with("current", ui.config["destination_once"]["current"])
+        self.assertEqual(ui.config["destination_once"]["later"]["status"], "waiting")
+
+    def test_one_time_backup_copies_only_the_due_destination(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "source.txt"
+            source.write_text("new data", encoding="utf-8")
+            first, second = Path(directory) / "first", Path(directory) / "second"
+            first.mkdir()
+            second.mkdir()
+            ui = app.BackupApp.__new__(app.BackupApp)
+            ui.config = {**app.DEFAULTS, "sources": [str(source)], "destinations": [str(first), str(second)], "filter_enabled": False,
+                         "destination_once": {str(first): {"at": "2026-12-04 08:30 PM", "status": "waiting"}, str(second): {"at": "2026-12-04 08:31 PM", "status": "waiting"}}}
+            ui.root = Mock()
+            ui.root.after.side_effect = lambda delay, callback: callback() if delay == 0 else None
+            ui.status = Mock()
+            ui.busy = False
+            ui.updating = False
+            ui._set_backup_controls_locked = Mock()
+            ui._refresh_schedule_status = Mock()
+            ui._show_destination_once = Mock()
+            ui._finish_backup = Mock()
+            class FixedDateTime(datetime):
+                current = datetime(2026, 12, 4, 20, 29, 59)
+                @classmethod
+                def now(cls):
+                    return cls.current
+            class ImmediateThread:
+                def __init__(self, target, daemon):
+                    self.target = target
+                def start(self):
+                    self.target()
+            with patch.object(app, "datetime", FixedDateTime), patch.object(app, "save_config"), patch.object(app.threading, "Thread", ImmediateThread):
+                ui._destination_once_tick()
+                self.assertFalse((first / source.name).exists())
+                FixedDateTime.current = datetime(2026, 12, 4, 20, 30, 0)
+                ui._destination_once_tick()
+            self.assertEqual((first / source.name).read_text(encoding="utf-8"), "new data")
+            self.assertFalse((second / source.name).exists())
+            self.assertEqual(ui.config["destination_once"][str(first)]["status"], "completed")
+
+    def test_flash_destination_folder_created_without_copying(self):
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "backups"
+            with patch.object(app, "get_removable_drives", return_value=[directory]):
+                app.prepare_removable_destination(destination)
+            self.assertTrue(destination.is_dir())
+            self.assertEqual(list(destination.iterdir()), [])
+
+    def test_apply_date_filter_preserves_schedule_and_filters_all_destinations(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            source = folder / "source"
+            source.mkdir()
+            inside, outside = source / "inside.txt", source / "outside.txt"
+            inside.write_text("include")
+            outside.write_text("exclude")
+            inside_time = datetime(2026, 12, 4, 12, 30).timestamp()
+            outside_time = datetime(2026, 12, 4, 14, 0).timestamp()
+            os.utime(inside, (inside_time, inside_time))
+            os.utime(outside, (outside_time, outside_time))
+            ui = app.BackupApp.__new__(app.BackupApp)
+            ui.config = {**app.DEFAULTS, "schedule_enabled": True, "schedule_time": "20:00"}
+            ui.busy = ui.updating = False
+            ui.date_window_mode = Mock(get=Mock(return_value=False))
+            ui.filter_var = Mock(get=Mock(return_value=True))
+            ui.auto_filter_var = Mock(get=Mock(return_value=False))
+            ui.filter_from_var = Mock(get=Mock(return_value="2026-12-04 12:00 PM"))
+            ui.filter_to_var = Mock(get=Mock(return_value="2026-12-04 01:00 PM"))
+            ui.status = Mock()
+            ui.root = Mock()
+            with patch.object(app, "save_config"), patch.object(app.messagebox, "showinfo"):
+                ui._apply_date_filter()
+            self.assertEqual(ui.config["schedule_time"], "20:00")
+            self.assertTrue(ui.config["schedule_enabled"])
+            for name in ("first", "second"):
+                target = folder / name
+                app.copy_sources_to_target(target, app.parse_filter(ui.config), [source])
+                self.assertTrue((target / "source" / "inside.txt").exists())
+                self.assertFalse((target / "source" / "outside.txt").exists())
+
     def test_daily_time_ignores_manual_backup_and_runs_once(self):
         config = {"schedule_enabled": True, "schedule_frequency": "Daily", "schedule_time": "08:30 PM", "last_run_date": "2026-12-03", "last_daily_slot": ""}
         self.assertFalse(app.daily_schedule_due(config, datetime(2026, 12, 3, 20, 29)))
@@ -229,6 +330,32 @@ class BackupValidationTests(unittest.TestCase):
             finally:
                 root.destroy()
 
+    def test_themed_confirmation_is_centered_and_restores_owner_grab(self):
+        root = tk.Tk()
+        try:
+            root.geometry("700x500+150+100")
+            owner = tk.Toplevel(root)
+            owner.geometry("400x300+200+150")
+            root.update()
+            owner.grab_set()
+            def inspect_and_accept():
+                popup = next(w for w in owner.winfo_children() if isinstance(w, tk.Toplevel))
+                popup.update_idletasks()
+                self.assertEqual(popup.cget("bg"), "#f3fbf5")
+                self.assertLessEqual(abs((popup.winfo_x() + popup.winfo_width()/2) - (owner.winfo_x() + owner.winfo_width()/2)), 2)
+                self.assertLessEqual(abs((popup.winfo_y() + popup.winfo_height()/2) - (owner.winfo_y() + owner.winfo_height()/2)), 2)
+                def buttons(widget):
+                    for child in widget.winfo_children():
+                        if isinstance(child, app.ttk.Button):
+                            yield child
+                        yield from buttons(child)
+                next(button for button in buttons(popup) if button.cget("text") == "Yes").invoke()
+            root.after(50, inspect_and_accept)
+            self.assertTrue(app.messagebox.askyesno("Confirm", "Continue?", parent=owner))
+            self.assertEqual(root.grab_current(), owner)
+        finally:
+            root.destroy()
+
     def test_close_hides_window_and_exit_stops_tray(self):
         ui = app.BackupApp.__new__(app.BackupApp)
         ui.root = Mock()
@@ -259,6 +386,21 @@ class BackupValidationTests(unittest.TestCase):
         ui._restore_window.assert_called_once_with()
         ui.status.set.assert_called_once()
 
+    def test_uninstall_repeated_requests_close_tray_after_backup_finishes(self):
+        ui = app.BackupApp.__new__(app.BackupApp)
+        ui._shutdown = Mock()
+        ui._restore_window = Mock()
+        ui.status = Mock()
+        ui.busy = True
+        ui.updating = False
+        ui._close_for_uninstall()
+        ui._close_for_uninstall()
+        ui._restore_window.assert_called_once()
+        ui._shutdown.assert_not_called()
+        ui.busy = False
+        ui._close_for_uninstall()
+        ui._shutdown.assert_called_once()
+
     def test_existing_enabled_schedule_stays_daily(self):
         with tempfile.TemporaryDirectory() as directory:
             config_file = Path(directory) / 'config.json'
@@ -275,6 +417,169 @@ class BackupValidationTests(unittest.TestCase):
             self.assertEqual(app.discover_network_backups(), [r'\\SHOP-PC\JPOS_Backup'])
         with patch('app.subprocess.run', return_value=SimpleNamespace(returncode=1, stdout='')), patch('app.socket.socket', side_effect=OSError):
             self.assertEqual(app.discover_network_backups(), [])
+
+    def test_date_window_waits_until_from_then_starts_once(self):
+        ui = app.BackupApp.__new__(app.BackupApp)
+        ui.config = {"date_window_job": {"from": "2026-12-04 08:00 AM", "to": "2026-12-04 05:00 PM", "status": "waiting"}}
+        ui.busy = ui.updating = False
+        ui.root = Mock()
+        ui.status = Mock()
+        ui._start_backup = Mock()
+        class FixedDateTime(datetime):
+            current = datetime(2026, 12, 4, 7, 59, 59)
+            @classmethod
+            def now(cls): return cls.current
+        with patch.object(app, "datetime", FixedDateTime), patch.object(app, "save_config"):
+            ui._date_window_tick()
+            ui._start_backup.assert_not_called()
+            FixedDateTime.current = datetime(2026, 12, 4, 8, 0)
+            ui._date_window_tick()
+            ui._start_backup.assert_called_once_with(window_job=True)
+            ui.config["date_window_job"].update(status="monitoring", next_check="2026-12-04T08:01:00")
+            ui._date_window_tick()
+            ui._start_backup.assert_called_once()
+
+    def test_hourly_window_copies_new_files_on_next_run(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            source, target = folder / "source", folder / "backup"
+            source.mkdir()
+            target.mkdir()
+            (source / "first.txt").write_text("first")
+            ui = app.BackupApp.__new__(app.BackupApp)
+            ui.config = {**app.DEFAULTS, "sources": [str(source)], "destinations": [str(target)], "auto_usb": False,
+                         "date_window_job": {"from": "2026-12-04 08:00 AM", "to": "2026-12-04 05:00 PM", "status": "waiting", "frequency": "Hourly"}}
+            ui.busy = ui.updating = False
+            ui.root = Mock()
+            ui.root.after.side_effect = lambda delay, callback: callback() if delay == 0 else None
+            ui.status = Mock()
+            ui._set_backup_controls_locked = Mock()
+            ui._refresh_schedule_status = Mock()
+            ui._finish_backup = Mock(side_effect=lambda *args, **kwargs: setattr(ui, "busy", False))
+            class FixedDateTime(datetime):
+                current = datetime(2026, 12, 4, 7, 59)
+                @classmethod
+                def now(cls): return cls.current
+            class ImmediateThread:
+                def __init__(self, target, args=(), daemon=None): self.target, self.args = target, args
+                def start(self): self.target(*self.args)
+            with patch.object(app, "datetime", FixedDateTime), patch.object(app, "save_config"), patch.object(app.threading, "Thread", ImmediateThread):
+                ui._date_window_tick()
+                self.assertFalse((target / "source" / "first.txt").exists())
+                FixedDateTime.current = datetime(2026, 12, 4, 8, 0)
+                ui._date_window_tick()
+                self.assertTrue((target / "source" / "first.txt").exists())
+                (source / "new.txt").write_text("new")
+                FixedDateTime.current = datetime(2026, 12, 4, 8, 30)
+                ui._date_window_tick()
+                self.assertFalse((target / "source" / "new.txt").exists())
+                FixedDateTime.current = datetime(2026, 12, 4, 9, 0)
+                ui._date_window_tick()
+                self.assertTrue((target / "source" / "new.txt").exists())
+
+    def test_date_window_expires_after_to(self):
+        ui = app.BackupApp.__new__(app.BackupApp)
+        ui.config = {"date_window_job": {"from": "2026-12-04 08:00 AM", "to": "2026-12-04 05:00 PM", "status": "waiting"}}
+        ui.busy = ui.updating = False
+        ui.root = Mock()
+        ui.status = Mock()
+        ui._start_backup = Mock()
+        class FixedDateTime(datetime):
+            @classmethod
+            def now(cls): return cls(2026, 12, 4, 17, 1)
+        with patch.object(app, "datetime", FixedDateTime), patch.object(app, "save_config"):
+            ui._date_window_tick()
+        self.assertEqual(ui.config["date_window_job"]["status"], "missed")
+        ui._start_backup.assert_not_called()
+
+    def test_supporting_settings_autosave_without_starting_schedule(self):
+        config = dict(app.DEFAULTS, schedule_enabled=False, schedule_frequency="Daily", schedule_time="20:00")
+        with patch.object(app, "load_config", return_value=config), patch.object(app, "save_config") as save, patch.object(app.threading, "Thread"):
+            root = tk.Tk()
+            try:
+                ui = app.BackupApp(root)
+                ui.auto_usb_var.set(False)
+                ui.usb_folder_var.set("MyBackups")
+                ui.network_var.set(r"\\server\share")
+                ui.config["sources"] = ["example"]
+                ui._refresh_sources()
+                ui._flush_auto_save()
+                saved = save.call_args.args[0]
+                self.assertFalse(saved["schedule_enabled"])
+                self.assertEqual(saved["schedule_time"], "20:00")
+                self.assertEqual(saved["sources"], ["example"])
+                self.assertFalse(saved["auto_usb"])
+                self.assertEqual(saved["usb_folder_name"], "MyBackups")
+                self.assertEqual(saved["network_access_path"], r"\\server\share")
+            finally:
+                root.destroy()
+
+    def test_removed_date_controls_cancel_hidden_jobs_and_keep_schedule(self):
+        config = dict(app.DEFAULTS, filter_enabled=True, schedule_enabled=True, date_window_job={"status": "waiting", "from": "2026-12-04 08:00 AM", "to": "2026-12-04 05:00 PM"})
+        with patch.object(app, "load_config", return_value=config), patch.object(app, "save_config") as save, patch.object(app.threading, "Thread"):
+            root = tk.Tk()
+            try:
+                ui = app.BackupApp(root)
+                self.assertFalse(ui.config["filter_enabled"])
+                self.assertEqual(ui.config["date_window_job"]["status"], "cancelled")
+                self.assertTrue(ui.config["schedule_enabled"])
+                self.assertEqual(ui.start_schedule_btn.cget("text"), "Back up now")
+                self.assertEqual(ui.stop_schedule_btn.cget("text"), "Stop backup")
+                save.assert_called()
+            finally:
+                root.destroy()
+
+    def test_save_schedule_stays_off_until_start_clicked(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "file.txt"
+            source.write_text("test")
+            destination = Path(directory) / "destination"
+            destination.mkdir()
+            config = dict(app.DEFAULTS, sources=[str(source)], destinations=[str(destination)], auto_usb=False, schedule_enabled=False, schedule_frequency="Hourly")
+            with patch.object(app, "load_config", return_value=config), patch.object(app, "save_config"), patch.object(app.threading, "Thread"), patch.object(app.messagebox, "showinfo"):
+                root = tk.Tk()
+                try:
+                    ui = app.BackupApp(root)
+                    ui.schedule_var.set(True)
+                    ui._save_schedule()
+                    self.assertFalse(ui.config["schedule_enabled"])
+                    self.assertFalse(ui.schedule_var.get())
+                    with patch.object(ui, "_start_backup") as run:
+                        ui._scheduler_tick()
+                        run.assert_not_called()
+                    ui._start_schedule()
+                    self.assertTrue(ui.config["schedule_enabled"])
+                    self.assertFalse((destination / source.name).exists())
+                finally:
+                    root.destroy()
+
+    def test_download_popup_centered_over_app(self):
+        with patch.object(app, "load_config", return_value=dict(app.DEFAULTS)), patch.object(app, "save_config"), patch.object(app.threading, "Thread"):
+            root = tk.Tk()
+            try:
+                ui = app.BackupApp(root)
+                root.geometry("880x760+100+50")
+                root.update()
+                ui._show_download_popup("9.0.0")
+                popup = ui.download_popup
+                root.update()
+                self.assertLessEqual(abs((popup.winfo_rootx() + popup.winfo_width()/2) - (root.winfo_rootx() + root.winfo_width()/2)), 2)
+                self.assertLessEqual(abs((popup.winfo_rooty() + popup.winfo_height()/2) - (root.winfo_rooty() + root.winfo_height()/2)), 2)
+                ui._close_download_popup()
+            finally:
+                root.destroy()
+
+    def test_automatic_update_check_silently_handles_no_update(self):
+        ui = app.BackupApp.__new__(app.BackupApp)
+        ui.update_btn = Mock()
+        ui.backup_btn = Mock()
+        ui.status = Mock()
+        ui.root = Mock()
+        ui.updating = True
+        with patch.object(app.messagebox, "showinfo") as info:
+            ui._finish_update(("1.36.0", "", False, ""), None, automatic=True)
+        info.assert_not_called()
+        self.assertFalse(ui.updating)
 
     def test_start_schedule_waits_and_validates_paths(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -354,7 +659,7 @@ class BackupValidationTests(unittest.TestCase):
                     ui.schedule_backup_btn.invoke()
                     thread_before = ui.busy
                     self.assertFalse(thread_before)
-                    ui.backup_btn.invoke()
+                    ui._start_backup()
                     self.assertTrue(ui.busy)
                     self.assertEqual(str(ui.schedule_backup_btn["state"]), "disabled")
                     root.after(200, root.quit)

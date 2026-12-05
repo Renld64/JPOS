@@ -4,13 +4,12 @@ A Windows backup app for selected files and folders. Existing users keep their s
 
 ## Getting started
 
-1. Install `JPOS_Data_Backup_Setup_1.32.0.exe` and open DATA BACKUPS. An animated startup screen appears when you open the app. After installation or an update, a What's new card appears with an option to open the walkthrough; use **Tutorial** to reopen it and **Next** or **Skip** to navigate.
+1. Install `JPOS_Data_Backup_Setup_1.39.0.exe` and open DATA BACKUPS. An animated startup screen appears when you open the app. After installation or an update, a What's new card appears with an option to open the walkthrough; use **Tutorial** to reopen it and **Next** or **Skip** to navigate.
 2. Add source files or folders with **+ File**, **+ Folder**, or **Enter path**. Remove sources you do not need.
 3. Add a destination folder with **Add destination** or **Enter path**. The parent folder must exist. Optional USB backup uses a folder on detected removable drives.
-4. Optionally enable the modification date filter. Automatic mode displays the earliest source modification time and the current local time; it includes files modified up to the current minute, including files changed after the scan. Turn automatic mode off to enter a narrower From and To range. Use local 12-hour times with AM or PM; the entire To minute is included. A manual range applies to manual and scheduled backups and creates a partial backup.
-5. Click **Save settings**, then **Back up now**. The app validates all paths and settings before it starts copying. A destination cannot overlap a source; source names must be distinct. Existing backups are never deleted by the app.
+4. Source, destination, USB and network settings save automatically. Choose a frequency, click **Save schedule**, then **Back up now** in the schedule section. The app validates paths before starting the schedule. A destination cannot overlap a source; source names must be distinct. Existing backups are never deleted by the app.
 
-Enable automatic backup and choose **Hourly** to run once in each new hour, or **Daily** and enter a 24-hour time such as `21:30`. Click **Start schedule** to validate paths and enable automatic backups; it waits for the scheduled time instead of starting a backup immediately. Use **Set hours** to optionally limit automatic runs to a local-time window; overnight windows are supported. Use **Stop schedule** to stop future automatic backups; any copy already running will finish. Manual backups run immediately regardless of the window. Keep the app open and Windows awake: nothing runs while the PC is off, asleep, or the app is closed. Missed hours are not replayed; hourly backups resume at the next hour while the app is open. Schedule and allowed-hours fields use 24-hour time; file-date fields still use AM/PM. Existing enabled daily schedules remain daily after updating. Copying an actively written database may be inconsistent; use the JPOS application's built-in export where available.
+Enable automatic backup and choose **Hourly** to run once in each new hour, or **Daily** and enter a 24-hour time such as `21:30`. Click **Save schedule** to save and stop the schedule, then click **Back up now** in the schedule section to validate paths and enable automatic backups; it waits for the scheduled time instead of starting a backup immediately. Use **Set hours** to optionally limit automatic runs to a local-time window; overnight windows are supported. Use **Stop backup** to stop future automatic backups; any copy already running will finish. Manual backups run immediately regardless of the window. Keep the app open and Windows awake: nothing runs while the PC is off, asleep, or the app is closed. Missed hours are not replayed; hourly backups resume at the next hour while the app is open. Schedule and allowed-hours fields use 24-hour time. Existing enabled daily schedules remain daily after updating. Copying an actively written database may be inconsistent; use the JPOS application's built-in export where available.
 
 Settings and logs are stored in `%APPDATA%\JPOSDataBackup`. Uninstall closes the background app and removes its startup entry while keeping backups, settings, and logs. Wait for an active backup or update to finish before uninstalling. For network access, `setup_network_share.bat` shares `E:\JPOS_Backup` read-only with Everyone; use only on a trusted private network. The share script does not automatically follow a changed destination. On another PC, Network access looks for advertised `JPOS_Backup` shares automatically; select a detected path and click Open. If detection is unavailable or finds nothing, enter a UNC path such as `\\JPOS-PC\JPOS_Backup` manually and save settings. The share must already be configured on the source PC; discovery and opening depend on network settings and permissions. The supplied share is read-only and is intended for opening or copying backups, not receiving new backups.
 
@@ -30,9 +29,9 @@ Install Inno Setup 6 and run `ISCC.exe installer.iss`. The installed build store
 
 The Windows application icon uses the transparent reconstruction in `assets/windows_app_logo.png`. The image inside the app is unchanged.
 
-The schedule indicator shows whether automatic backups are active, when the next hourly check is due, and when a backup is running. Save schedule changes to activate them; keep the app open and Windows awake. The result appears in the status and log.
+The schedule indicator shows whether automatic backups are active, when the next hourly check is due, and when a backup is running. Save schedule changes, then click Back up now to activate them; keep the app open and Windows awake. The result appears in the status and log.
 
-Use **Back up now** at the bottom of the window to start a manual backup immediately. The green spiral animates while monitoring or copying; the result appears in the status and log.
+The green spiral animates while monitoring or copying; the result appears in the status and log.
 
 The green spiral animates while an enabled schedule is being monitored and during an actual backup. The status says Copying files during a backup; check the result or log for success.
 
@@ -40,4 +39,12 @@ The installer starts DATA BACKUPS in the Windows notification area when the curr
 
 **Open log** lists successfully copied files as `NEW` or `UPDATED` with their source and destination paths. Unchanged files are counted in the summary, and failed copies are logged as errors.
 
-While a backup is copying, editing and action controls are disabled and restored when the copy finishes. Stop schedule remains available. The window may be hidden to the notification area while the backup continues.
+While a backup is copying, editing and action controls are disabled and restored when the copy finishes. Stop backup remains available. The window may be hidden to the notification area while the backup continues.
+
+To schedule a **one-time backup for a destination**, select it under Backup destinations, click **Set one-time backup**, and choose a future local date and time. Each destination can have its own time; select it to see its status, or click **Cancel one-time backup**. A selected flash-drive destination folder is created when scheduled, but files are copied only when its time arrives. Keep the app running and Windows awake; missed times are marked missed and must be scheduled again. The normal hourly and daily schedule remains independent.
+
+
+
+DATA BACKUPS checks for updates after its window opens; when a newer version is found, a centered prompt offers to download it.
+
+The Back up now button in the schedule section starts the schedule and waits for its selected time. The removed file-date filter is disabled on update, and any active date-window job is cancelled; the normal recurring schedule is preserved.

@@ -1,5 +1,5 @@
 #define AppName "DATA BACKUPS"
-#define AppVersion "1.32.0"
+#define AppVersion "1.39.0"
 #define AppExeName "JPOS_Data_Backup.exe"
 
 [Setup]
@@ -54,12 +54,13 @@ var
 begin
   Result := True;
   while CheckForMutexes('Local\JPOSDataBackup.Instance') do begin
-    EventHandle := OpenEvent($0002, False, 'Local\JPOSDataBackup.Uninstall');
-    if EventHandle <> 0 then begin
-      SignalEvent(EventHandle);
-      CloseEventHandle(EventHandle);
-    end;
-    for Attempt := 1 to 30 do begin
+    { Keep signalling so an active backup can finish, then close the tray app. }
+    for Attempt := 1 to 150 do begin
+      EventHandle := OpenEvent($0002, False, 'Local\JPOSDataBackup.Uninstall');
+      if EventHandle <> 0 then begin
+        SignalEvent(EventHandle);
+        CloseEventHandle(EventHandle);
+      end;
       Sleep(200);
       if not CheckForMutexes('Local\JPOSDataBackup.Instance') then
         Exit;
@@ -68,7 +69,7 @@ begin
       Result := False;
       Exit;
     end;
-    if MsgBox('DATA BACKUPS is still running. If a backup or update is in progress, wait for it to finish. Otherwise choose Exit DATA BACKUPS from its notification icon. Then click Retry.', mbInformation, MB_RETRYCANCEL) <> IDRETRY then begin
+    if MsgBox('DATA BACKUPS is still running. If a backup or update is in progress, let it finish, then click Retry. Otherwise exit DATA BACKUPS from its notification icon and click Retry.', mbInformation, MB_RETRYCANCEL) <> IDRETRY then begin
       Result := False;
       Exit;
     end;

@@ -24,9 +24,9 @@ import urllib.parse
 import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
-from tkinter import messagebox, simpledialog, ttk
+from tkinter import filedialog, ttk
 
-APP_VERSION = "1.32.0"
+APP_VERSION = "1.39.0"
 DEFAULT_UPDATE_URL = "https://api.github.com/repos/Renld64/JPOS-Updates/releases/latest"
 
 APP_DATA = Path(os.getenv("APPDATA", str(Path.home()))) / "JPOSDataBackup"
@@ -46,6 +46,8 @@ logging.basicConfig(
 DEFAULTS = {
     "sources": [r"D:\data", r"D:\data.bak"],
     "destinations": [r"E:\JPOS_Backup"],
+    "destination_once": {},
+    "date_window_job": {},
     "auto_usb": True,
     "usb_folder_name": "JPOS_Backup",
     "schedule_enabled": False,
@@ -263,6 +265,73 @@ def source_date_range(sources):
     return tuple(datetime.fromtimestamp(value).strftime("%Y-%m-%d %I:%M %p") for value in (earliest, latest))
 
 
+def center_dialog(parent, popup):
+    """Position a dialog over its owner, including nested dialogs."""
+    parent.update_idletasks()
+    popup.update_idletasks()
+    width, height = popup.winfo_reqwidth(), popup.winfo_reqheight()
+    x = parent.winfo_x() + (parent.winfo_width() - width) // 2
+    y = parent.winfo_y() + (parent.winfo_height() - height) // 2
+    popup.geometry(f"{width}x{height}{x:+d}{y:+d}")
+
+
+def themed_dialog(title, message, parent=None, question=False, entry=False):
+    """Show an app-themed modal prompt and return the user's response."""
+    parent = parent or tk._default_root
+    popup = tk.Toplevel(parent)
+    popup.withdraw()
+    popup.title(title)
+    popup.transient(parent)
+    popup.resizable(False, False)
+    popup.configure(bg="#f3fbf5")
+    frame = ttk.Frame(popup, padding=20)
+    frame.pack(fill="both", expand=True)
+    ttk.Label(frame, text=title, font=("Segoe UI", 13, "bold"), wraplength=440).pack(anchor="w")
+    ttk.Label(frame, text=message, wraplength=440, justify="left").pack(anchor="w", fill="x", pady=(10, 16))
+    value = tk.StringVar(master=popup)
+    field = None
+    if entry:
+        field = ttk.Entry(frame, textvariable=value, width=55)
+        field.pack(fill="x", pady=(0, 14))
+    result = [None if entry else False]
+    controls = ttk.Frame(frame)
+    controls.pack(fill="x")
+    def finish(accepted):
+        result[0] = (value.get() if accepted else None) if entry else accepted
+        popup.destroy()
+    if question or entry:
+        ttk.Button(controls, text="No" if question else "Cancel", command=lambda: finish(False)).pack(side="right", padx=(8, 0))
+    ttk.Button(controls, text="Yes" if question else "OK", style="Primary.TButton", command=lambda: finish(True)).pack(side="right")
+    popup.protocol("WM_DELETE_WINDOW", lambda: finish(False))
+    popup.bind("<Escape>", lambda event: finish(False))
+    if entry:
+        popup.bind("<Return>", lambda event: finish(True))
+    previous_grab = parent.grab_current()
+    center_dialog(parent, popup)
+    popup.deiconify()
+    popup.grab_set()
+    if field is not None:
+        field.focus_set()
+    parent.wait_window(popup)
+    if previous_grab is not None and previous_grab.winfo_exists():
+        previous_grab.grab_set()
+    return result[0]
+
+
+class ThemedMessages:
+    def showinfo(self, title, message, parent=None):
+        return themed_dialog(title, message, parent)
+
+    showerror = showinfo
+    showwarning = showinfo
+
+    def askyesno(self, title, message, parent=None):
+        return themed_dialog(title, message, parent, question=True)
+
+
+messagebox = ThemedMessages()
+
+
 class DateTimePicker(tk.Toplevel):
     """Calendar and 12-hour time picker for a date-time StringVar."""
 
@@ -303,6 +372,7 @@ class DateTimePicker(tk.Toplevel):
         ttk.Button(controls, text="Cancel", command=self.destroy).pack(side="right")
         ttk.Button(controls, text="Use date and time", style="Primary.TButton", command=self._apply).pack(side="right", padx=(0, 8))
         self._draw_calendar()
+        center_dialog(parent, self)
         self.grab_set()
 
     def _move_month(self, delta):
@@ -462,6 +532,14 @@ def get_removable_drives():
             if ctypes.windll.kernel32.GetDriveTypeW(ctypes.c_wchar_p(root)) == 2:
                 drives.append(root)
     return drives
+
+
+def prepare_removable_destination(target):
+    """Create a selected removable-drive folder without copying any files."""
+    target_path = Path(target).resolve()
+    roots = [Path(drive).resolve() for drive in get_removable_drives()]
+    if any(target_path == root or root in target_path.parents for root in roots):
+        target_path.mkdir(parents=True, exist_ok=True)
 
 
 def validate_backup_paths(sources, targets):
@@ -635,7 +713,22 @@ class BackupApp:
         self.app_icon = tk.PhotoImage(file=str(Path(__file__).resolve().parent / "assets" / "jpos_icon.png"))
         self.root.iconbitmap(str(Path(__file__).resolve().parent / "assets" / "windows_app.ico"))
         self.config = load_config()
+        date_settings_changed = bool(self.config.get("filter_enabled"))
+        self.config["filter_enabled"] = False
+        old_window = self.config.get("date_window_job", {})
+        if old_window.get("status") in ("waiting", "monitoring"):
+            old_window["status"] = "cancelled"
+            date_settings_changed = True
+        if date_settings_changed:
+            try:
+                save_config(self.config)
+            except OSError:
+                logging.exception("Could not save removed date controls migration")
+        for job in self.config.get("destination_once", {}).values():
+            if job.get("status") == "running":
+                job["status"] = "interrupted"
         self.busy = False
+        self._uninstall_waiting = False
         self._busy_control_states = {}
         self.updating = False
         self.schedule_animation_frame = 0
@@ -654,12 +747,18 @@ class BackupApp:
         self.filter_from_var.set(display_datetime(self.config["filter_from"]))
         self.filter_to_var.set(display_datetime(self.config["filter_to"]))
         self.network_var.set(self.config.get("network_access_path", ""))
+        self._auto_save_timer = None
+        self._auto_save_ready = True
+        for variable in (self.auto_usb_var, self.usb_folder_var, self.network_var):
+            variable.trace_add("write", lambda *_: self._queue_auto_save())
         self.auto_date_generation = 0
         self._update_date_mode()
         self._clock_tick()
         self._animate_schedule_status()
         self.root.after(1000, self._show_version_tutorial)
+        self.root.after(2500, self._startup_update_check)
         self.root.after(15000, self._scheduler_tick)
+        self.root.after(1000, self._destination_once_tick)
         self.root.after(500, self._find_network_backups)
         self.root.protocol("WM_DELETE_WINDOW", self._close)
 
@@ -702,7 +801,7 @@ class BackupApp:
         header_text = ttk.Frame(header)
         header_text.pack(side="left", fill="x", expand=True)
         ttk.Label(header_text, text="DATA BACKUPS", font=("Segoe UI", 23, "bold")).pack(anchor="w")
-        ttk.Label(header_text, text="Keep your essential data protected and accessible.", foreground=muted).pack(anchor="w")
+        ttk.Label(header_text, text="Protect your files with automatic scheduled backups.", foreground=muted).pack(anchor="w")
 
         footer = ttk.Frame(main)
         footer.pack(side="bottom", fill="x")
@@ -729,34 +828,27 @@ class BackupApp:
         ttk.Button(source_buttons, text="Enter path", command=self._add_source_manual).pack(side="left")
         ttk.Button(source_buttons, text="Remove", command=self._remove_sources).pack(side="left", padx=4)
         dest = panel(content, "Backup destinations", "Choose where your backup copies are saved.", 1, 0, padx=(0, 12))
-        self.dest_list = tk.Listbox(dest, height=2, selectmode=tk.EXTENDED, bg="#f6f8fc", fg=ink, selectbackground=accent, selectforeground="white", relief="flat", highlightthickness=1, highlightbackground="#e1e8f2", font=("Segoe UI", 10), activestyle="none")
-        self.dest_list.pack(fill="x")
+        self.dest_list = tk.Listbox(dest, height=3, selectmode=tk.EXTENDED, bg="#f6f8fc", fg=ink, selectbackground=accent, selectforeground="white", relief="flat", highlightthickness=1, highlightbackground="#e1e8f2", font=("Segoe UI", 10), activestyle="none")
+        self.dest_list.pack(fill="both", expand=True)
         buttons = ttk.Frame(dest, style="Card.TFrame")
         buttons.pack(fill="x", pady=(5, 0))
         ttk.Button(buttons, text="+ Add destination", command=self._add_destination).pack(side="left")
         ttk.Button(buttons, text="Remove selected", command=self._remove_destinations).pack(side="left", padx=8)
         ttk.Button(buttons, text="Enter path", command=self._add_destination_manual).pack(side="left")
-        ttk.Separator(dest).pack(fill="x", pady=6)
-        ttk.Label(dest, text="File modification date", style="Heading.TLabel").pack(anchor="w")
-        self.filter_var = tk.BooleanVar()
-        self.auto_filter_var = tk.BooleanVar()
+        once_actions = ttk.Frame(dest, style="Card.TFrame")
+        once_actions.pack(fill="x", pady=(5, 0))
+        ttk.Button(once_actions, text="Set one-time backup", command=self._set_destination_once).pack(side="left")
+        ttk.Button(once_actions, text="Cancel one-time backup", command=self._cancel_destination_once).pack(side="left", padx=(5, 0))
+        self.destination_once_status = tk.StringVar(value="Select a destination to see its one-time backup.")
+        ttk.Label(dest, textvariable=self.destination_once_status, style="Muted.TLabel", wraplength=460).pack(anchor="w")
+        self.dest_list.bind("<<ListboxSelect>>", lambda event: self._show_destination_once())
+        # Retain variables for settings compatibility; date controls were removed.
+        self.filter_var = tk.BooleanVar(value=False)
+        self.auto_filter_var = tk.BooleanVar(value=False)
+        self.date_window_mode = tk.BooleanVar(value=False)
+        self.date_window_frequency = tk.StringVar(value="Hourly")
         self.filter_from_var = tk.StringVar()
         self.filter_to_var = tk.StringVar()
-        ttk.Checkbutton(dest, text="Only back up files modified within this range", variable=self.filter_var, style="Card.TCheckbutton", command=self._update_date_mode).pack(anchor="w", pady=(4, 2))
-        self.auto_filter_check = ttk.Checkbutton(dest, text="From oldest file to current time", variable=self.auto_filter_var, style="Card.TCheckbutton", command=self._update_date_mode)
-        self.auto_filter_check.pack(anchor="w")
-        self.date_widgets = []
-        for label, variable in (("From", self.filter_from_var), ("To", self.filter_to_var)):
-            range_row = ttk.Frame(dest, style="Card.TFrame")
-            range_row.pack(fill="x", pady=(4, 0))
-            ttk.Label(range_row, text=label, width=5, style="Card.TLabel").pack(side="left")
-            entry = ttk.Entry(range_row, textvariable=variable, width=22)
-            entry.pack(side="left", padx=(0, 8))
-            button = ttk.Button(range_row, text="Choose date & time", command=lambda v=variable: DateTimePicker(self.root, v))
-            button.pack(side="left")
-            self.date_widgets.append((entry, button))
-        self.date_help = ttk.Label(dest, text="File dates only. Schedule hours are set separately.", style="Muted.TLabel", wraplength=460)
-        self.date_help.pack(anchor="w", fill="x", pady=(3, 0))
 
         usb = panel(content, "USB backup", "Automatically include connected removable drives.", 0, 1)
         self.auto_usb_var = tk.BooleanVar()
@@ -794,9 +886,9 @@ class BackupApp:
         ttk.Button(schedule_actions, text="Set hours", command=self._configure_schedule_window).pack(side="left", padx=(5, 0))
         start_row = ttk.Frame(right, style="Card.TFrame")
         start_row.pack(fill="x", pady=(4, 0))
-        self.start_schedule_btn = ttk.Button(start_row, text="Start schedule", style="Start.TButton", command=self._start_schedule)
+        self.start_schedule_btn = ttk.Button(start_row, text="Back up now", style="Start.TButton", command=self._start_schedule)
         self.start_schedule_btn.pack(side="left")
-        self.stop_schedule_btn = ttk.Button(start_row, text="Stop schedule", style="Stop.TButton", command=self._stop_schedule)
+        self.stop_schedule_btn = ttk.Button(start_row, text="Stop backup", style="Stop.TButton", command=self._stop_schedule)
         self.stop_schedule_btn.pack(side="left", padx=(5, 0))
         self.backup_progress = SpiralIndicator(start_row)
         self.backup_progress.pack(side="left", padx=(8, 0))
@@ -816,9 +908,8 @@ class BackupApp:
 
         actions = ttk.Frame(footer)
         actions.pack(fill="x", pady=(4, 8))
-        self.backup_btn = ttk.Button(actions, text="Back up now", style="Primary.TButton", command=self._start_backup)
-        self.backup_btn.pack(side="left")
-        ttk.Button(actions, text="Save settings", command=self._save_settings).pack(side="left", padx=(8, 0))
+        # The schedule button remains disabled while an update is running.
+        self.backup_btn = self.start_schedule_btn
         ttk.Button(actions, text="Open log", command=self._open_log).pack(side="left", padx=(8, 0))
         ttk.Button(actions, text="Tutorial", command=self._show_tutorial).pack(side="left", padx=(8, 0))
         self.update_btn = ttk.Button(actions, text="Check for updates", command=self._check_updates)
@@ -835,7 +926,7 @@ class BackupApp:
     def _clock_tick(self):
         now = datetime.now()
         self.live_clock.set(now.strftime("Local time: %Y-%m-%d %I:%M:%S %p"))
-        if self.filter_var.get() and self.auto_filter_var.get():
+        if self.filter_var.get() and self.auto_filter_var.get() and not self.date_window_mode.get():
             self.filter_to_var.set(now.strftime("%Y-%m-%d %I:%M %p"))
         self.root.after(1000, self._clock_tick)
 
@@ -869,7 +960,8 @@ class BackupApp:
             self._refresh_schedule_status()
             dialog.destroy()
 
-        ttk.Button(frame, text="Save hours", command=save_hours).grid(row=4, column=0, columnspan=2, pady=(8, 0))
+        ttk.Button(frame, text="Save hours", style="Primary.TButton", command=save_hours).grid(row=4, column=0, columnspan=2, pady=(8, 0))
+        center_dialog(self.root, dialog)
 
     def _update_schedule_mode(self):
         self.schedule_time_entry.configure(state="normal" if self.frequency_var.get() == "Daily" else "disabled")
@@ -894,6 +986,8 @@ class BackupApp:
         self.root.after(500, self._animate_schedule_status)
 
     def _refresh_sources(self):
+        if getattr(self, "_auto_save_ready", False):
+            self._queue_auto_save()
         self.source_list.delete(0, tk.END)
         for item in self.config["sources"]:
             self.source_list.insert(tk.END, item)
@@ -901,19 +995,8 @@ class BackupApp:
             self._update_date_mode()
 
     def _update_date_mode(self):
-        enabled = self.filter_var.get()
-        automatic = enabled and self.auto_filter_var.get()
-        self.auto_filter_check.configure(state="normal" if enabled else "disabled")
-        for entry, button in self.date_widgets:
-            entry.configure(state="disabled" if not enabled else "readonly" if automatic else "normal")
-            button.configure(state="normal" if enabled and not automatic else "disabled")
-        self.auto_date_generation += 1
-        if not automatic:
-            return
-        generation = self.auto_date_generation
-        sources = tuple(self.config["sources"])
-        self.status.set("Finding dates of selected files...")
-        threading.Thread(target=self._scan_source_dates, args=(generation, sources), daemon=True).start()
+        # Date filter controls are no longer exposed in the interface.
+        return
 
     def _scan_source_dates(self, generation, sources):
         try:
@@ -927,7 +1010,7 @@ class BackupApp:
             pass
 
     def _finish_source_dates(self, generation, result, error):
-        if generation != self.auto_date_generation or not (self.filter_var.get() and self.auto_filter_var.get()):
+        if generation != self.auto_date_generation or self.date_window_mode.get() or not (self.filter_var.get() and self.auto_filter_var.get()):
             return
         self.filter_from_var.set(result[0] if result else "")
         self.filter_to_var.set(datetime.now().strftime("%Y-%m-%d %I:%M %p"))
@@ -939,19 +1022,19 @@ class BackupApp:
             self.status.set("No source files found; check your sources.")
 
     def _add_source_files(self):
-        for path in tk.filedialog.askopenfilenames(title="Choose files to back up"):
+        for path in filedialog.askopenfilenames(title="Choose files to back up", parent=self.root):
             if path not in self.config["sources"]:
                 self.config["sources"].append(path)
         self._refresh_sources()
 
     def _add_source_folder(self):
-        path = tk.filedialog.askdirectory(title="Choose source folder")
+        path = filedialog.askdirectory(title="Choose source folder", parent=self.root)
         if path and path not in self.config["sources"]:
             self.config["sources"].append(path)
         self._refresh_sources()
 
     def _add_source_manual(self):
-        path = tk.simpledialog.askstring("Source path", "Enter the full path to a file or folder:", parent=self.root)
+        path = themed_dialog("Source path", "Enter the full path to a file or folder:", parent=self.root, entry=True)
         if path and path.strip() not in self.config["sources"]:
             self.config["sources"].append(path.strip())
             self._refresh_sources()
@@ -962,7 +1045,7 @@ class BackupApp:
         self._refresh_sources()
 
     def _add_destination_manual(self):
-        path = tk.simpledialog.askstring("Destination path", "Enter the full path to a destination folder:", parent=self.root)
+        path = themed_dialog("Destination path", "Enter the full path to a destination folder:", parent=self.root, entry=True)
         if path and path.strip() not in self.config["destinations"]:
             self.config["destinations"].append(path.strip())
             self._refresh_destinations()
@@ -993,9 +1076,9 @@ class BackupApp:
         steps = [
             ("1. Choose your sources", "Use + File, + Folder, or Enter path under Backup sources to choose what to copy."),
             ("2. Choose a destination", "Add a destination folder or enable USB backup. You can enter a path manually."),
-            ("3. Choose file dates", "The file modification date controls filter which files are copied. Leave the filter off to include all dates, or choose automatic or manual dates."),
-            ("4. Set an automatic schedule", "Choose Hourly or Daily. For Daily, enter a 24-hour time such as 21:30. Click Start schedule. Use Stop schedule to pause future runs. Set hours can limit when automatic runs are allowed."),
-            ("5. Start or check a backup", "Back up now runs immediately. The green spiral animates while monitoring or copying; the status says when files are being copied. Closing the window keeps DATA BACKUPS running in the notification area. Keep Windows awake for scheduled runs."),
+            ("3. Review your destinations", "Select a destination to see its one-time backup, or set a separate one-time date and time."),
+            ("4. Set an automatic schedule", "Choose Hourly or Daily. For Daily, enter a 24-hour time such as 21:30. Click Back up now to activate the schedule. Use Stop backup to pause future runs. Set hours can limit when automatic runs are allowed."),
+            ("5. Monitor your schedule", "The green spiral animates while monitoring or copying. The status shows when files are being copied. Closing the window keeps DATA BACKUPS running in the notification area. Keep Windows awake for scheduled runs."),
             ("6. Network and updates", "Find shared backups or enter a network path manually. Use Check for updates to install the latest release inside DATA BACKUPS."),
         ]
         self.tutorial_step = 0
@@ -1028,6 +1111,7 @@ class BackupApp:
         previous.configure(command=back)
         following.configure(command=next_step)
         render()
+        center_dialog(self.root, guide)
 
     def _show_whats_new(self):
         existing = getattr(self, "news_window", None)
@@ -1054,7 +1138,7 @@ class BackupApp:
         body = tk.Frame(popup, bg="white", padx=24, pady=18)
         body.pack(fill="both", expand=True)
         tk.Label(body, text="Here's what changed in this update:", bg="white", fg="#567d70", font=("Segoe UI", 10)).pack(anchor="w", pady=(0, 10))
-        for text in ("The update download popup opens in the center of the app.", "A new animated startup screen and a walkthrough with Skip and Next."):
+        for text in ("Schedule controls are the main backup workflow.", "Source, destination, USB and network settings save automatically."):
             row = tk.Frame(body, bg="white")
             row.pack(fill="x", pady=5)
             tk.Label(row, text="\u2713", bg="white", fg="#188c77", font=("Segoe UI", 12, "bold")).pack(side="left", anchor="n", padx=(0, 10))
@@ -1071,12 +1155,7 @@ class BackupApp:
         popup.grab_set()
 
     def _center_dialog(self, popup):
-        self.root.update_idletasks()
-        popup.update_idletasks()
-        width, height = popup.winfo_reqwidth(), popup.winfo_reqheight()
-        x = self.root.winfo_x() + (self.root.winfo_width() - width) // 2
-        y = self.root.winfo_y() + (self.root.winfo_height() - height) // 2
-        popup.geometry(f"{width}x{height}{x:+d}{y:+d}")
+        center_dialog(self.root, popup)
 
     def _show_version_tutorial(self):
         if self.root.state() == "withdrawn":
@@ -1130,20 +1209,305 @@ class BackupApp:
             messagebox.showerror("Cannot open network backup", f"Could not open {path}. Check the shared folder, connection, and access permissions.\n\n{exc}", parent=self.root)
 
     def _refresh_destinations(self):
+        if getattr(self, "_auto_save_ready", False):
+            self._queue_auto_save()
         self.dest_list.delete(0, tk.END)
         for item in self.config["destinations"]:
             self.dest_list.insert(tk.END, item)
 
     def _add_destination(self):
-        path = tk.filedialog.askdirectory(title="Choose backup destination")
+        path = filedialog.askdirectory(title="Choose backup destination", parent=self.root)
         if path and path not in self.config["destinations"]:
             self.config["destinations"].append(path)
             self._refresh_destinations()
 
+    def _selected_destination(self):
+        selected = self.dest_list.curselection()
+        if len(selected) != 1:
+            messagebox.showinfo("Select a destination", "Select one destination first.", parent=self.root)
+            return None
+        return self.config["destinations"][selected[0]]
+
+    def _show_destination_once(self):
+        selected = self.dest_list.curselection()
+        if len(selected) != 1:
+            self.destination_once_status.set("Select a destination to see its one-time backup.")
+            return
+        target = self.config["destinations"][selected[0]]
+        job = self.config.get("destination_once", {}).get(target)
+        self.destination_once_status.set(
+            f"One-time: {job['at']} ({job['status']})" if job else "No one-time backup for this destination.")
+
+    def _set_destination_once(self):
+        target = self._selected_destination()
+        if target is None:
+            return
+        try:
+            validate_backup_paths(self.config["sources"], [target])
+        except (ValueError, OSError) as exc:
+            messagebox.showerror("Backup requirements not met", str(exc), parent=self.root)
+            return
+        dialog = tk.Toplevel(self.root)
+        dialog.withdraw()
+        dialog.title("One-time destination backup")
+        dialog.transient(self.root)
+        dialog.resizable(False, False)
+        frame = ttk.Frame(dialog, padding=18)
+        frame.pack(fill="both", expand=True)
+        ttk.Label(frame, text="One-time backup", font=("Segoe UI", 13, "bold")).pack(anchor="w")
+        ttk.Label(frame, text=f"Destination: {target}", wraplength=440).pack(anchor="w", pady=(8, 4))
+        ttk.Label(frame, text="Choose a future date and local time. The app must be running and Windows awake.", wraplength=440).pack(anchor="w", pady=(0, 8))
+        when = tk.StringVar(value=(datetime.now() + timedelta(minutes=1)).strftime("%Y-%m-%d %I:%M %p"))
+        row = ttk.Frame(frame)
+        row.pack(fill="x")
+        ttk.Entry(row, textvariable=when, width=23).pack(side="left")
+        def choose():
+            picker = DateTimePicker(dialog, when)
+            dialog.wait_window(picker)
+            if dialog.winfo_exists():
+                dialog.grab_set()
+        ttk.Button(row, text="Choose date & time", command=choose).pack(side="left", padx=(8, 0))
+        controls = ttk.Frame(frame)
+        controls.pack(fill="x", pady=(12, 0))
+        def save():
+            try:
+                chosen = datetime.strptime(when.get().strip(), "%Y-%m-%d %I:%M %p")
+                if chosen <= datetime.now():
+                    raise ValueError
+            except ValueError:
+                messagebox.showerror("Invalid backup time", "Enter a future local date and time in YYYY-MM-DD hh:mm AM/PM format.", parent=dialog)
+                return
+            try:
+                prepare_removable_destination(target)
+            except OSError as exc:
+                messagebox.showerror("Could not create flash-drive folder", str(exc), parent=dialog)
+                return
+            jobs = dict(self.config.get("destination_once", {}))
+            jobs[target] = {"at": chosen.strftime("%Y-%m-%d %I:%M %p"), "status": "waiting"}
+            new_config = {**self.config, "destination_once": jobs}
+            try:
+                save_config(new_config)
+            except OSError as exc:
+                messagebox.showerror("Could not save backup", str(exc), parent=dialog)
+                return
+            self.config = new_config
+            self._show_destination_once()
+            self.status.set(f"One-time backup waiting for {jobs[target]['at']}: {target}")
+            dialog.destroy()
+        ttk.Button(controls, text="Cancel", command=dialog.destroy).pack(side="right")
+        ttk.Button(controls, text="Set backup time", style="Primary.TButton", command=save).pack(side="right", padx=(0, 8))
+        center_dialog(self.root, dialog)
+        dialog.deiconify()
+        dialog.grab_set()
+
+    def _cancel_destination_once(self):
+        target = self._selected_destination()
+        if target is None:
+            return
+        jobs = dict(self.config.get("destination_once", {}))
+        if target not in jobs:
+            return
+        del jobs[target]
+        new_config = {**self.config, "destination_once": jobs}
+        try:
+            save_config(new_config)
+        except OSError as exc:
+            messagebox.showerror("Could not cancel backup", str(exc), parent=self.root)
+            return
+        self.config = new_config
+        self._show_destination_once()
+        self.status.set(f"One-time backup cancelled: {target}")
+
+    def _destination_once_tick(self):
+        try:
+            now = datetime.now()
+            for target, job in list(self.config.get("destination_once", {}).items()):
+                if job.get("status") != "waiting":
+                    continue
+                try:
+                    when = datetime.strptime(job["at"], "%Y-%m-%d %I:%M %p")
+                except (KeyError, ValueError, TypeError):
+                    continue
+                if now < when:
+                    continue
+                if now >= when + timedelta(minutes=1):
+                    job["status"] = "missed"
+                    save_config(self.config)
+                    self.status.set(f"One-time backup missed; choose a new time: {target}")
+                    self._show_destination_once()
+                elif not self.busy and not self.updating:
+                    self._start_destination_once(target, job)
+                    break
+        except Exception:
+            logging.exception("Could not check one-time destination backups")
+        finally:
+            self.root.after(1000, self._destination_once_tick)
+
+    def _start_destination_once(self, target, job):
+        try:
+            sources = validate_backup_paths(self.config["sources"], [target])
+            modified_range = parse_filter(self.config)
+        except (ValueError, OSError) as exc:
+            job["status"] = "failed"
+            save_config(self.config)
+            self.status.set(f"One-time backup could not start: {exc}")
+            self._show_destination_once()
+            return
+        job["status"] = "running"
+        save_config(self.config)
+        self.busy = True
+        self._set_backup_controls_locked(True)
+        self._refresh_schedule_status()
+        self._show_destination_once()
+        self.status.set(f"One-time backup running: {target}")
+        def worker():
+            try:
+                copied, skipped, errors, filtered = copy_sources_to_target(target, modified_range, sources)
+                result = f"{target}: {copied} copied, {skipped} unchanged, {filtered} outside date range, {errors} errors"
+                outcome = "failed" if errors else "completed"
+                logging.info("One-time backup to %s: %s", target, result)
+            except Exception as exc:
+                logging.exception("One-time backup failed: %s", target)
+                result, outcome = f"{target}: FAILED ({exc})", "failed"
+            self.root.after(0, lambda: finish(result, outcome))
+        def finish(result, outcome):
+            job["status"] = outcome
+            self._finish_backup([result], scheduled=True)
+            self._show_destination_once()
+        threading.Thread(target=worker, daemon=True).start()
+
     def _remove_destinations(self):
         for i in reversed(self.dest_list.curselection()):
+            target = self.config["destinations"][i]
+            self.config.get("destination_once", {}).pop(target, None)
             del self.config["destinations"][i]
         self._refresh_destinations()
+        self._show_destination_once()
+
+    def _apply_date_filter(self):
+        """Save the file-date filter independently of the backup schedule."""
+        if self.busy or self.updating:
+            return
+        if self.date_window_mode.get():
+            messagebox.showinfo("Backup window mode", "Click Set backup window to schedule these dates.", parent=self.root)
+            return
+        new = {**self.config,
+               "filter_enabled": self.filter_var.get(),
+               "filter_auto": self.auto_filter_var.get(),
+               "filter_from": self.filter_from_var.get().strip(),
+               "filter_to": self.filter_to_var.get().strip()}
+        try:
+            if new["filter_enabled"] and not new["filter_auto"]:
+                datetime.strptime(new["filter_from"], "%Y-%m-%d %I:%M %p")
+                datetime.strptime(new["filter_to"], "%Y-%m-%d %I:%M %p")
+            parse_filter(new)
+        except ValueError:
+            messagebox.showerror("Invalid date range", "Use YYYY-MM-DD hh:mm AM/PM and ensure From is not after To.", parent=self.root)
+            return
+        try:
+            save_config(new)
+        except OSError as exc:
+            messagebox.showerror("Could not apply date filter", str(exc), parent=self.root)
+            return
+        self.config = new
+        message = "Date filter applied to all backup destinations." if new["filter_enabled"] else "Date filter off; all file dates are included."
+        self.status.set(message)
+        messagebox.showinfo("Date filter applied", message, parent=self.root)
+
+    def _set_date_window(self):
+        if not self.date_window_mode.get():
+            messagebox.showinfo("Backup window mode", "Select the From and To backup window option first.", parent=self.root)
+            return
+        try:
+            start = datetime.strptime(self.filter_from_var.get().strip(), "%Y-%m-%d %I:%M %p")
+            end = datetime.strptime(self.filter_to_var.get().strip(), "%Y-%m-%d %I:%M %p")
+            if start <= datetime.now() or end < start:
+                raise ValueError
+            targets = list(self.config["destinations"])
+            if self.auto_usb_var.get():
+                targets.extend(str(Path(drive) / (self.usb_folder_var.get().strip() or "JPOS_Backup")) for drive in get_removable_drives())
+            validate_backup_paths(self.config["sources"], targets)
+            for target in targets:
+                prepare_removable_destination(target)
+        except (ValueError, OSError) as exc:
+            messagebox.showerror("Invalid backup window", f"Choose a future From time and a To time at or after From, and check your sources and destinations.\n\n{exc}", parent=self.root)
+            return
+        new = {**self.config, "filter_enabled": False, "date_window_job": {
+            "from": start.strftime("%Y-%m-%d %I:%M %p"), "to": end.strftime("%Y-%m-%d %I:%M %p"), "frequency": self.date_window_frequency.get(), "status": "waiting"}}
+        try:
+            save_config(new)
+        except OSError as exc:
+            messagebox.showerror("Could not save backup window", str(exc), parent=self.root)
+            return
+        self.config = new
+        self.filter_var.set(False)
+        self.status.set(f"{new['date_window_job']['frequency']} backup window waits until {new['date_window_job']['from']}; ends {new['date_window_job']['to']}.")
+        messagebox.showinfo("Backup window set", self.status.get(), parent=self.root)
+
+    def _cancel_date_window(self):
+        job = self.config.get("date_window_job", {})
+        if job.get("status") not in ("waiting", "monitoring"):
+            messagebox.showinfo("Backup window", "There is no active backup window to cancel.", parent=self.root)
+            return
+        new = {**self.config, "date_window_job": {**job, "status": "cancelled"}}
+        try:
+            save_config(new)
+        except OSError as exc:
+            messagebox.showerror("Could not cancel backup window", str(exc), parent=self.root)
+            return
+        self.config = new
+        self.status.set("Backup window cancelled.")
+
+    def _date_window_tick(self):
+        try:
+            job = self.config.get("date_window_job", {})
+            if job.get("status") not in ("waiting", "monitoring"):
+                return
+            now = datetime.now()
+            start = datetime.strptime(job["from"], "%Y-%m-%d %I:%M %p")
+            end = datetime.strptime(job["to"], "%Y-%m-%d %I:%M %p") + timedelta(minutes=1)
+            if now >= end:
+                job["status"] = "finished" if job["status"] == "monitoring" else "missed"
+                save_config(self.config)
+                self.status.set("Backup window finished." if job["status"] == "finished" else "Backup window missed. Set a new window.")
+            elif now >= start and not self.busy and not self.updating:
+                next_check = datetime.fromisoformat(job["next_check"]) if job.get("next_check") else start
+                if now >= next_check:
+                    self._start_backup(window_job=True)
+        except Exception:
+            logging.exception("Could not check one-time backup window")
+        finally:
+            self.root.after(1000, self._date_window_tick)
+
+    def _queue_auto_save(self):
+        if not getattr(self, "_auto_save_ready", False):
+            return
+        if self._auto_save_timer is not None:
+            self.root.after_cancel(self._auto_save_timer)
+        self._auto_save_timer = self.root.after(500, self._save_supporting_settings)
+
+    def _save_supporting_settings(self):
+        self._auto_save_timer = None
+        folder = self.usb_folder_var.get().strip()
+        invalid_folder = not folder or folder in (".", "..") or any(ch in folder for ch in '<>:"/\\|?*')
+        if invalid_folder:
+            folder = self.config.get("usb_folder_name", "JPOS_Backup")
+        updated = {**self.config, "auto_usb": self.auto_usb_var.get(),
+                   "usb_folder_name": folder, "network_access_path": self.network_var.get().strip()}
+        try:
+            save_config(updated)
+        except OSError as exc:
+            logging.exception("Could not automatically save backup settings")
+            self.status.set(f"Could not save backup settings: {exc}")
+            return
+        self.config = updated
+        if invalid_folder:
+            self.status.set("Enter a valid USB backup folder name; the previous folder name is saved.")
+
+    def _flush_auto_save(self):
+        if getattr(self, "_auto_save_ready", False) and self._auto_save_timer is not None:
+            self.root.after_cancel(self._auto_save_timer)
+            self._save_supporting_settings()
 
     def _collect(self):
         return {
@@ -1153,15 +1517,16 @@ class BackupApp:
             "schedule_enabled": self.schedule_var.get(),
             "schedule_frequency": self.frequency_var.get(),
             "schedule_time": self.time_var.get().strip(),
-            "filter_enabled": self.filter_var.get(),
+            "filter_enabled": False if self.date_window_mode.get() else self.filter_var.get(),
             "filter_auto": self.auto_filter_var.get(),
-            "filter_from": self.filter_from_var.get().strip(),
-            "filter_to": self.filter_to_var.get().strip(),
+            "filter_from": self.config.get("filter_from", "") if self.date_window_mode.get() else self.filter_from_var.get().strip(),
+            "filter_to": self.config.get("filter_to", "") if self.date_window_mode.get() else self.filter_to_var.get().strip(),
             "network_access_path": self.network_var.get().strip(),
         }
 
-    def _save_settings(self, show=True):
+    def _save_settings(self, show=True, schedule_enabled=None):
         new = self._collect()
+        new["schedule_enabled"] = self.config.get("schedule_enabled", False) if schedule_enabled is None else schedule_enabled
         try:
             if new["filter_enabled"] and not new["filter_auto"]:
                 datetime.strptime(new["filter_from"], "%Y-%m-%d %I:%M %p")
@@ -1173,7 +1538,7 @@ class BackupApp:
         if new["schedule_frequency"] not in ("Hourly", "Daily"):
             messagebox.showerror("Invalid schedule", "Choose Hourly or Daily.")
             return False
-        if new["schedule_enabled"] and new["schedule_frequency"] == "Daily":
+        if new["schedule_frequency"] == "Daily":
             try:
                 datetime.strptime(new["schedule_time"], "%H:%M")
             except ValueError:
@@ -1193,14 +1558,10 @@ class BackupApp:
         return True
 
     def _save_schedule(self):
-        if self._save_settings(show=False):
-            if self.config["schedule_enabled"]:
-                if self.config["schedule_frequency"] == "Daily":
-                    message = f"Daily backup scheduled for {display_schedule_clock(self.config['schedule_time'])}. Keep DATA BACKUPS open and Windows awake."
-                else:
-                    message = "Hourly backup schedule saved. Keep DATA BACKUPS open and Windows awake."
-            else:
-                message = "Automatic backup is off. Enable it to run on a schedule."
+        if self._save_settings(show=False, schedule_enabled=False):
+            self.schedule_var.set(False)
+            self._refresh_schedule_status()
+            message = "Schedule saved and stopped. Click Back up now to activate it."
             self.status.set(message)
             messagebox.showinfo("Schedule saved", message, parent=self.root)
 
@@ -1217,7 +1578,7 @@ class BackupApp:
             return
         previous = self.schedule_var.get()
         self.schedule_var.set(True)
-        if not self._save_settings(show=False):
+        if not self._save_settings(show=False, schedule_enabled=True):
             self.schedule_var.set(previous)
             self._refresh_schedule_status()
             return
@@ -1269,10 +1630,10 @@ class BackupApp:
                     pass
             self._busy_control_states = {}
 
-    def _start_backup(self, hourly_slot=None, scheduled=False):
+    def _start_backup(self, hourly_slot=None, scheduled=False, window_job=False):
         if self.busy or self.updating:
             return
-        if not scheduled and not self._save_settings(show=False):
+        if not scheduled and not window_job and not self._save_settings(show=False):
             return
         if scheduled and (not self.config["schedule_enabled"] or self.config["schedule_frequency"] != ("Hourly" if hourly_slot else "Daily")):
             return
@@ -1289,14 +1650,22 @@ class BackupApp:
         try:
             sources = validate_backup_paths(self.config["sources"], unique)
         except (ValueError, OSError) as exc:
-            if scheduled:
+            if scheduled or window_job:
+                if window_job:
+                    self.config["date_window_job"]["status"] = "failed"
+                    save_config(self.config)
                 logging.error("Scheduled backup requirements not met: %s", exc)
                 self.status.set(f"Scheduled backup could not start: {exc}")
             else:
                 messagebox.showerror("Backup requirements not met", str(exc), parent=self.root)
             return
 
-        if hourly_slot:
+        if window_job:
+            job = self.config["date_window_job"]
+            interval = {"Every minute": timedelta(minutes=1), "Hourly": timedelta(hours=1), "Daily": timedelta(days=1)}.get(job.get("frequency"), timedelta(hours=1))
+            job.update(status="monitoring", next_check=(datetime.now() + interval).isoformat())
+            save_config(self.config)
+        elif hourly_slot:
             self.config["last_hourly_slot"] = hourly_slot
             save_config(self.config)
         elif scheduled:
@@ -1306,9 +1675,9 @@ class BackupApp:
         self._set_backup_controls_locked(True)
         self._refresh_schedule_status()
         self.status.set("Backup running... Controls are locked until it finishes.")
-        threading.Thread(target=self._backup_worker, args=(unique, parse_filter(self.config), sources, scheduled), daemon=True).start()
+        threading.Thread(target=self._backup_worker, args=(unique, parse_filter(self.config), sources, scheduled or window_job, window_job), daemon=True).start()
 
-    def _backup_worker(self, targets, modified_range, sources, scheduled=False):
+    def _backup_worker(self, targets, modified_range, sources, scheduled=False, window_job=False):
         logging.info("Starting %s backup", "scheduled" if scheduled else "manual")
         results = []
         for target in targets:
@@ -1319,7 +1688,10 @@ class BackupApp:
             except Exception as exc:
                 logging.exception("Destination failed: %s", target)
                 results.append(f"{target}: FAILED ({exc})")
-        self.root.after(0, lambda: self._finish_backup(results, scheduled))
+        self.root.after(0, lambda: self._finish_window_backup(results) if window_job else self._finish_backup(results, scheduled))
+
+    def _finish_window_backup(self, results):
+        self._finish_backup(results, scheduled=True)
 
     def _finish_backup(self, results, scheduled=False):
         self.busy = False
@@ -1354,7 +1726,13 @@ class BackupApp:
             LOG_PATH.write_text("No backup activity yet.", encoding="utf-8")
         os.startfile(str(LOG_PATH))
 
-    def _check_updates(self):
+    def _startup_update_check(self):
+        if self.root.state() != "normal" or self.root.grab_current() or self.busy or self.updating:
+            self.root.after(5000, self._startup_update_check)
+            return
+        self._check_updates(automatic=True)
+
+    def _check_updates(self, automatic=False):
         if self.busy:
             messagebox.showinfo("Backup running", "Wait until the backup finishes before updating.", parent=self.root)
             return
@@ -1362,24 +1740,25 @@ class BackupApp:
         self.backup_btn.configure(state="disabled")
         self.update_btn.configure(state="disabled")
         self.status.set("Checking for updates...")
-        threading.Thread(target=self._update_worker, args=(DEFAULT_UPDATE_URL,), daemon=True).start()
+        threading.Thread(target=self._update_worker, args=(DEFAULT_UPDATE_URL, automatic), daemon=True).start()
 
-    def _update_worker(self, url):
+    def _update_worker(self, url, automatic=False):
         try:
             result = check_update(url)
-            self.root.after(0, lambda: self._finish_update(result, None))
+            self.root.after(0, lambda: self._finish_update(result, None, automatic))
         except Exception as exc:
             logging.exception("Update check failed")
             error = str(exc)
-            self.root.after(0, lambda: self._finish_update(None, error))
+            self.root.after(0, lambda: self._finish_update(None, error, automatic))
 
-    def _finish_update(self, result, error):
+    def _finish_update(self, result, error, automatic=False):
         self.update_btn.configure(state="normal")
         self.status.set("Update check finished.")
         if error:
             self.updating = False
             self.backup_btn.configure(state="normal")
-            messagebox.showerror("Update check failed", error, parent=self.root)
+            if not automatic:
+                messagebox.showerror("Update check failed", error, parent=self.root)
         elif result[2]:
             if messagebox.askyesno("Update available", f"Version {result[0]} is available (current: {APP_VERSION}). Download and install it now? The app will close and reopen.", parent=self.root):
                 destination = str(APP_DATA / f"update-{result[0]}.exe")
@@ -1393,7 +1772,8 @@ class BackupApp:
         else:
             self.updating = False
             self.backup_btn.configure(state="normal")
-            messagebox.showinfo("No update available", f"You have version {APP_VERSION}. Latest version: {result[0]}.", parent=self.root)
+            if not automatic:
+                messagebox.showinfo("No update available", f"You have version {APP_VERSION}. Latest version: {result[0]}.", parent=self.root)
 
     def _show_download_popup(self, version):
         popup = self.download_popup = tk.Toplevel(self.root)
@@ -1499,6 +1879,7 @@ class BackupApp:
             self._show_version_tutorial()
 
     def _shutdown(self):
+        self._flush_auto_save()
         tray = getattr(self, "tray", None)
         if tray:
             tray.stop()
@@ -1516,12 +1897,15 @@ class BackupApp:
 
     def _close_for_uninstall(self):
         if self.busy or self.updating:
-            self._restore_window()
-            self.status.set("Wait for the current backup or update to finish before uninstalling.")
+            if not getattr(self, "_uninstall_waiting", False):
+                self._uninstall_waiting = True
+                self._restore_window()
+                self.status.set("Uninstall is waiting for the current backup or update to finish.")
             return
         self._shutdown()
 
     def _close(self):
+        self._flush_auto_save()
         if getattr(self, "tray", None):
             self.root.withdraw()
         else:
@@ -1582,9 +1966,6 @@ class SingleInstance:
 
 
 if __name__ == "__main__":
-    from tkinter import filedialog
-    tk.filedialog = filedialog
-    tk.simpledialog = simpledialog
     instance = SingleInstance()
     if instance.already_running:
         instance.activate_existing()

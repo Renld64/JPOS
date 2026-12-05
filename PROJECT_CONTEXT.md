@@ -80,3 +80,17 @@
 - Version 1.32.0 centers the update download popup over the application window before displaying it. Checked the real Windows Tk popup at two window positions and confirmed progress updates; 23 existing tests passed.
 
 - Version 1.32.0 also adds an animated startup splash for interactive opens (not background sign-in), a centered green What is new card inspired by the reference, and a walkthrough with Next, Back and Skip. The update download popup remains centered. Verified startup spinner, centered windows, tutorial navigation and 24 tests using Windows Tk; packaged launch was not repeated while the user's installed app was running.
+
+- Version 1.33.0 centers and themes app-owned alerts, confirmations, path prompts, date picker, schedule-hours dialog and walkthrough. Native Windows file and folder choosers use their system appearance.
+
+- Version 1.34.0 adds independent one-time dates per destination; selected removable-drive folders are created when scheduled and remain empty until due. Existing hourly/daily scheduler is unchanged. A missed time is marked missed, not replayed.
+
+- Version 1.35.0 retries the uninstall shutdown signal while waiting, allowing a running backup to finish before the tray app exits. Existing backups, settings and logs are retained.
+
+- Version 1.36.0 adds Apply date filter for all destinations, independently saving file modification date settings without changing the existing schedule.
+
+- Version 1.37.0 checks for updates on opening, separates Save schedule from Start schedule, and adds a separate From-To backup window that repeats at the chosen frequency to copy new or changed files. Setting the window disables the file modification filter; the normal schedule stays independent.
+
+- Version 1.38.0 removes the file-date section, disables hidden prior date filters and cancels date-window jobs, and renames schedule buttons without changing their behavior. The recurring schedule is preserved.
+
+- Version 1.39.0 removes the bottom Back up now and Save settings buttons and makes scheduled backup the main workflow. Sources, destinations, USB and network settings save automatically; schedule edits still require Save schedule and the renamed Back up now button to start.
